@@ -1,4 +1,4 @@
-# Agentic Hybrid Search Router
+# Retirevix - Agentic Hybrid Search Router
 
 Documentation search for developers that handles **both** `ERR_0x884A` (exact identifiers) **and**
 "how to stop billing" (concepts), then goes further: it splits multi-part questions, checks its own
