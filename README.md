@@ -1,221 +1,381 @@
-# Retrievix - Agentic Hybrid Search Router
+<div align="center">
 
-Documentation search for developers that handles **both** `ERR_0x884A` (exact identifiers) **and**
-"how to stop billing" (concepts), then goes further: it splits multi-part questions, checks its own
-results, rewrites failed queries, and falls back to external tools. It ships with a web UI that shows
-*how* it found each answer.
+<img src="src/ahsr/web/favicon.svg" width="88" alt="Retrievix logo">
 
-![Live routing: typing an error code shifts the balance toward exact matching](docs/img/home.png)
+# Retrievix
 
-```
-question ─► decompose ─┬─► research(sub-query 1) ─┐
-                       ├─► research(sub-query 2) ─┼─► synthesize ─► answer + citations
-                       └─► research(sub-query N) ─┘
-research =  retrieve ─► grade ─┬─ relevant ───────────────────────► finish
-              ▲                ├─ not relevant, retries left ─► rewrite ─┐
-              └────────────────┘                                          │
-                               └─ retries exhausted ─► tools (code / issues) ─► finish
-                                   (nothing at all? the closest matches are kept, flagged "unconfirmed")
+**Documentation search that understands both exact codes and plain questions, and shows how it found each answer.**
 
-retrieve = router ─► dense (Qdrant "dense") ─┐
-                 └─► learned sparse ("sparse") ─┴─► weighted RRF
-```
+[![CI](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml/badge.svg)](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-5b6ee1)](CHANGELOG.md)
 
-## Quickstart (no GPU, no downloads, no API key)
+[Features](#features) ·
+[Installation](#installation) ·
+[Usage](#usage) ·
+[How it works](#how-it-works) ·
+[Configuration](#configuration) ·
+[API](#api) ·
+[Development](#development)
+
+<img src="docs/img/ask.png" width="860" alt="Retrievix answering a two-part question with numbered citations and a list of sources">
+
+</div>
+
+## Overview
+
+Keyword search finds `ERR_0x884A` but misses "how to stop billing". Semantic search does the opposite. Retrievix runs
+both, weighs them for each query and merges the results. An agent then splits multi-part questions, checks what it
+found, retries weak searches and writes an answer with citations.
+
+It runs on an ordinary CPU-only laptop with 8 GB of RAM. Written answers use the free tiers of Groq and Gemini. Without
+an API key, Retrievix quotes the matching passages instead.
+
+## Features
+
+| Feature | What it does |
+|---|---|
+| **Hybrid search** | Combines dense (meaning) and learned sparse (exact term) retrieval, with weights chosen per query |
+| **Cited answers** | Every answer links to its sources, down to the PDF page or CSV row |
+| **Agent workflow** | Splits complex questions, grades results, rewrites failed queries, and can fall back to code or GitHub issue search |
+| **Document library** | Upload PDF, Word, CSV, text and Markdown files, with progress and duplicate detection |
+| **Free answer models** | Tries Groq, then Gemini, then quotes your documents, so a used-up quota never blocks a question |
+| **Transparent results** | A live balance bar and a side-by-side view show what each search engine contributed |
+| **Built-in evaluation** | Measures each retrieval method on your own labelled queries |
+| **Trainable** | Includes scripts to fine-tune the router and both retrieval models |
+
+## Built with
+
+<div align="center">
+
+**Backend**<br>
+![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![Pydantic](https://img.shields.io/badge/Pydantic-E92063?style=for-the-badge&logo=pydantic&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?style=for-the-badge&logo=langgraph&logoColor=white)
+
+**Search and AI**<br>
+![Qdrant](https://img.shields.io/badge/Qdrant-DC244C?style=for-the-badge&logo=qdrant&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)
+![Hugging Face](https://img.shields.io/badge/Hugging_Face-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)
+![Groq](https://img.shields.io/badge/Groq-F55036?style=for-the-badge)
+![Google Gemini](https://img.shields.io/badge/Google_Gemini-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)
+
+**Frontend**<br>
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)
+![CSS](https://img.shields.io/badge/CSS-663399?style=for-the-badge&logo=css&logoColor=white)
+
+**Tooling**<br>
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![Pytest](https://img.shields.io/badge/Pytest-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
+
+</div>
+
+## Installation
+
+**You need** Python 3.10 or newer and Git. A GPU, Docker and a separate Qdrant server are not required.
+
+### 1. Get the code
 
 ```bash
-pip install -e ".[dev]"
-ENCODER_BACKEND=hash QDRANT_URL=:memory: make serve      # then open http://localhost:8000
-make test                                                # Python + UI unit tests, fully offline
+git clone https://github.com/nooruddin011/Retrievix.git
+cd Retrievix
 ```
 
-Windows PowerShell:
+### 2. Install and configure
+
+**Windows (PowerShell)**
 
 ```powershell
-python -m venv .venv; .venv\Scripts\python.exe -m pip install -e ".[dev]"
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev,ml]"
+Copy-Item .env.example .env
+```
+
+**macOS / Linux**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev,ml]"
+cp .env.example .env
+```
+
+### 3. Add a free API key (optional)
+
+Put one or both keys in `.env` to get written answers:
+
+| Provider | Setting | Get a key |
+|---|---|---|
+| Groq (tried first) | `GROQ_API_KEY` | [console.groq.com/keys](https://console.groq.com/keys) |
+| Google Gemini (backup) | `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+
+> [!IMPORTANT]
+> With a key set, your questions and the matching passages are sent to that provider. Google may use free-tier content
+> to improve its products, so leave `GEMINI_API_KEY` empty for confidential documents.
+
+### 4. Start the app
+
+**Windows (PowerShell)**
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn ahsr.api.main:app --port 8000
+```
+
+**macOS / Linux**
+
+```bash
+uvicorn ahsr.api.main:app --port 8000
+```
+
+Open **http://localhost:8000**. The first start downloads about 175 MB of model weights. The search index is kept in
+`./qdrant_data`.
+
+<details>
+<summary><b>Quick demo without downloading models</b></summary>
+
+<br>
+
+Install with `".[dev]"` instead of `".[dev,ml]"`, skip the `.env` file, and use the offline stand-in encoders:
+
+```powershell
+# Windows (PowerShell)
 $env:ENCODER_BACKEND = "hash"; $env:QDRANT_URL = ":memory:"
 .venv\Scripts\python.exe -m uvicorn ahsr.api.main:app --port 8000
 ```
 
-`ENCODER_BACKEND=hash` uses offline stand-in encoders so the whole pipeline runs anywhere. They are for
-CI and demos, **not** for judging retrieval quality; the UI says so (banner + Evaluate page) while active.
-
-## The interface
-
-The UI is served by the API at `/` (no build step, no CDN: plain ES modules, self-hosted fonts, strict CSP).
-
-| | |
-|---|---|
-| **Live routing.** The bar under the search box shows how the router weighs *Meaning* (dense, cobalt) against *Exact* match (sparse, amber) as you type. The same two colours mark each result's per-engine rank and highlight exact matches. | ![Ask](docs/img/ask.png) |
-| **Ask** streams the agent's work (split, search, check, rewrite, fall back) and renders the answer with clickable `[n]` citations and a sources rail. **Search** returns ranked passages; **Side by side** shows Meaning-only, Exact-only and Fused so you can see why fusion helps. | ![Compare](docs/img/compare.png) |
-| **Library**: upload PDF, Word, text, CSV and Markdown files (drag & drop) with live progress, or write and edit Markdown in place. The reader shows how a document is split into passages. | ![Library](docs/img/library.png) |
-| **Evaluate** runs the labelled queries through every method, with a per-query breakdown of where each one misses. | ![Evaluate](docs/img/evaluate.png) |
-
-Keyboard: `/` focuses search · `Enter` runs · `Shift+Enter` new line · `Ctrl/Cmd+Enter` runs in the other mode.
-Light and dark themes follow the system and can be toggled. The UI is responsive down to phone width.
-
-## Real models
-
-Runs on a CPU-only laptop with 8 GB of RAM. No Docker or Qdrant server is needed: the index is kept in `./qdrant_data`.
-
 ```bash
-pip install -e ".[dev,ml]"
-cp .env.example .env            # add GROQ_API_KEY and/or GEMINI_API_KEY for written answers (both have free tiers)
-uvicorn ahsr.api.main:app --port 8000
+# macOS / Linux
+ENCODER_BACKEND=hash QDRANT_URL=:memory: uvicorn ahsr.api.main:app --port 8000
 ```
 
-The first start downloads about 175 MB of model weights into `models/hf-cache`.
+This mode is for demos and tests. It does not reflect real search quality, and the UI says so while it is active.
 
-`.env` is loaded automatically (real environment variables take precedence).
+</details>
 
-| Component | Default | Notes |
-|---|---|---|
-| Dense | `BAAI/bge-small-en-v1.5` (33M parameters, MIT) | CLS pooling, query prefix; swap for your fine-tuned checkpoint |
-| Learned sparse | `rasyosef/splade-mini` (11M parameters, MIT) | `log(1+ReLU(logits))` max-pooled over tokens; includes expansion. `rasyosef/splade-small` is a larger drop-in |
-| Router | heuristic (regex features) | set `ROUTER_MODEL` to blend in a classifier you trained |
-| Answers | Groq, then Gemini | used when their keys are set; otherwise passages are quoted directly (the UI labels them "Quoted from sources") |
+<details>
+<summary><b>Docker Compose</b></summary>
 
-All settings, with defaults and comments, are in [`.env.example`](.env.example). Models load on first use, run in
-small batches and use at most four CPU threads (`ENCODE_BATCH_SIZE`, `TORCH_THREADS`).
+<br>
 
-Measured on an Intel laptop (8 logical CPUs, 7.7 GB RAM, under 1 GB free, 2026-12-31):
+```bash
+docker compose up --build -d
+```
 
-| | Load | Passages/s | One query |
-|---|---|---|---|
-| `BAAI/bge-small-en-v1.5` | 16 s cold, 1.5 s warm | 12 | 31 ms |
-| `rasyosef/splade-mini` | 64 s cold (includes starting PyTorch), 0.3 s warm | 16 | 29 ms |
-| `rasyosef/splade-small` | 17 s cold | 9 | 54 ms |
+This starts the app and a Qdrant server. The Docker setup has not been tested with version 0.3.0.
 
-The whole server with both default models and the router peaked at about 1 GB and started in about 30 s.
+</details>
 
-## Free answers: Groq and Gemini
+## Usage
 
-Each model in `GROQ_MODELS` and then `GEMINI_MODELS` is tried in turn. One that is rate-limited, down or rejects its key
-is rested for as long as the provider asks, and the next one takes over. If none can answer, passages are quoted instead,
-so a question never fails because a quota ran out. The answer always says who wrote it.
+1. **Add documents.** Open **Library** and drop in your files, or place them in `data/docs` before starting the app.
+2. **Ask or search.** **Ask** writes a cited answer. **Search** lists the matching passages.
+3. **See why.** Open **Side by side** to compare meaning-only, exact-only and combined results.
+4. **Measure.** Run **Evaluate** to score each method on labelled queries.
 
-- A question costs **two calls**: one to split it, one to write the answer. Questions of up to three words cost one.
-- Groq's free limits (100 requests a day per model when checked on 2026-12-31) are counted **per model and per
-  organization**, so the two default models add up. Extra accounts are not supported on purpose: Groq's Services
-  Agreement bars use "intended to avoid incurring Fees".
-- Questions and matching passages leave your machine when a key is set. Google may use free-tier content to improve its
-  products, so leave `GEMINI_API_KEY` empty for confidential documents.
+| Search as you type | Side-by-side comparison |
+|:---:|:---:|
+| ![Home page with the live routing balance bar](docs/img/home.png) | ![Meaning, exact and fused results next to each other](docs/img/compare.png) |
+| **Document library** | **Evaluation** |
+| ![Library page showing a document split into passages](docs/img/library.png) | ![Evaluation table comparing retrieval methods](docs/img/evaluate.png) |
 
-## Indexing
+**Shortcuts:** <kbd>/</kbd> focuses search, <kbd>Enter</kbd> runs, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line,
+<kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>Enter</kbd> runs in the other mode. Light and dark themes are included.
 
-Indexing is **incremental and zero-downtime**. Chunk ids derive from content, so only new or changed
-passages are embedded, removed ones are deleted *after* new ones are upserted, and search keeps working
-throughout. The index syncs with `DOCS_DIR` at start-up (`AUTO_INGEST=1`), on every upload/edit/delete in the
-UI, and via `make ingest` (`python -m ahsr.ingestion.ingest --full` rebuilds). Swapping the dense model (different vector size) is detected and
-triggers a rebuild automatically instead of failing at upsert time.
-
-Files in `DOCS_DIR` are the single source of truth, including uploads, so a re-index can always rebuild them. A file that
-can't be read is reported and skipped, and its last good passages stay searchable.
+### Supported files
 
 | Format | How it is split |
 |---|---|
-| Markdown | by heading; code blocks are never split |
-| PDF | by page, so results and citations show the page number. Scanned PDFs need OCR, which is not included |
-| Word (.docx) | by heading; tables become rows of text |
-| CSV | up to 20 rows per passage, labelled with their row numbers and column names |
-| Text | by paragraph |
+| Markdown | By heading; code blocks stay whole |
+| PDF | By page. Scanned PDFs need OCR, which is not included |
+| Word (`.docx`) | By heading; tables become rows of text |
+| CSV | Up to 20 rows per passage, labelled with row numbers and column names |
+| Text | By paragraph |
+
+Uploads are limited to 20 MB each by default.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Q([Question]) --> S[Split into<br>sub-questions]
+    S --> R[Router<br>sets weights]
+    R --> D[Dense search<br>meaning]
+    R --> X[Sparse search<br>exact terms]
+    D --> F[Weighted<br>rank fusion]
+    X --> F
+    F --> G{Relevant?}
+    G -- yes --> W[Write answer]
+    G -- "no, retry" --> P[Rewrite query]
+    P --> R
+    G -- "retries used up" --> T[Code and<br>issue search]
+    T --> W
+    W --> A([Answer with<br>citations])
+```
+
+| Component | Default | Notes |
+|---|---|---|
+| Dense model | [`BAAI/bge-small-en-v1.5`](https://huggingface.co/BAAI/bge-small-en-v1.5) | 33M parameters, MIT |
+| Sparse model | [`rasyosef/splade-mini`](https://huggingface.co/rasyosef/splade-mini) | 11M parameters, MIT; `rasyosef/splade-small` is a larger option |
+| Router | Built-in rules | Set `ROUTER_MODEL` to add a classifier you trained |
+| Vector store | Qdrant, on disk | Can also use a Qdrant server or Qdrant Cloud |
+| Answers | Groq, then Gemini | Passages are quoted when neither is available |
+
+**Indexing** is incremental: only new or changed passages are embedded, and search keeps working meanwhile. Files in
+`DOCS_DIR` are the single source of truth. Changing a retrieval model rebuilds the index automatically.
+
+**Free quotas:** a question usually takes two model calls, one to split it and one to write the answer. Groq's free tier
+allowed 100 requests a day per model when checked on 2026-12-31. A model that hits its limit is rested and the next one
+takes over. Only one key per provider is supported, because Groq's
+[Services Agreement](https://console.groq.com/docs/legal/services-agreement) bars use intended to avoid fees.
+
+### Performance
+
+Measured on an Intel laptop with 8 logical CPUs, 7.7 GB of RAM and no GPU:
+
+| Model | Passages per second | One query |
+|---|---|---|
+| `bge-small-en-v1.5` | 12 | 31 ms |
+| `splade-mini` | 16 | 29 ms |
+| `splade-small` | 9 | 54 ms |
+
+With both default models and a trained router, the app peaked at about 1 GB of memory and started in about 30 seconds.
+
+## Configuration
+
+Settings are read from `.env`; real environment variables take precedence. The most useful ones:
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `GROQ_API_KEY`, `GEMINI_API_KEY` | empty | Turn on written answers |
+| `QDRANT_URL` | `path:./qdrant_data` | On-disk index, `:memory:`, or a server URL |
+| `DOCS_DIR` | `data/docs` | Folder that holds your documents |
+| `DENSE_MODEL`, `SPARSE_MODEL`, `ROUTER_MODEL` | see above | Swap in other or fine-tuned models |
+| `ENCODE_BATCH_SIZE`, `TORCH_THREADS` | `4`, automatic | Lower them to use less memory and CPU |
+| `API_KEY` | empty | Require a key to use the app |
+| `READ_ONLY` | `0` | `1` disables uploads, edits, deletes and re-indexing |
+
+Defaults shown are those in [`.env.example`](.env.example), which lists and explains every setting.
 
 ## API
 
-Interactive docs at `/docs`. Errors always look like `{"error": {"code", "message", "request_id"}}`.
+Interactive documentation is at **http://localhost:8000/docs** while the app is running.
+
+```bash
+curl -X POST http://localhost:8000/search \
+  -H "Content-Type: application/json" \
+  -d '{"query": "ERR_0x884A", "top_k": 3}'
+```
+
+<details>
+<summary><b>All endpoints</b></summary>
+
+<br>
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /search` `{query, top_k, mode}` | retrieval only; `mode` = `hybrid` (router-weighted RRF), `hybrid_flat`, `hybrid_server` (Qdrant-side RRF), `dense`, `sparse`. Returns the route decision, per-engine ranks, relative scores |
-| `POST /route` `{query}` | just the router's decision (cheap; powers the live balance bar) |
-| `POST /ask` `{question}` | full agent: answer, citations (with passage text), sub-queries, per-step records, trace |
-| `POST /ask/stream` | same, as server-sent events: `start`, `decompose`, `research` (one per sub-question), `synthesize`, `done`, or `error` |
-| `GET /suggestions` | example queries derived from your indexed corpus |
-| `GET /documents` · `GET\|PUT\|DELETE /documents/{path}` | list, read (with passage split), create/replace, delete; PUT/DELETE re-index that document |
-| `POST /uploads?name=report.pdf&replace=false` | add a file; the request body is the file itself (`curl --data-binary @report.pdf`). Returns a job, or `duplicate: true` if the library already has the same content |
-| `GET /uploads/{id}` | progress of an upload: `queued`, `processing`, `indexed` or `failed` with a reason |
-| `POST /ingest?full=false` | sync the index with `DOCS_DIR`; returns added/removed/unchanged counts |
-| `POST /eval` `{k}` | run the labelled queries; aggregates plus a per-query breakdown |
-| `GET /health` | status, counts, encoder/LLM mode, whether a key is required (503 if the vector store is down) |
+| `POST /ask` | Full agent: answer, citations, sub-questions and trace |
+| `POST /ask/stream` | The same, as server-sent events |
+| `POST /search` | Retrieval only. `mode`: `hybrid`, `hybrid_flat`, `hybrid_server`, `dense` or `sparse` |
+| `POST /route` | The router's decision for a query |
+| `GET /suggestions` | Example queries drawn from your documents |
+| `GET /documents` | List documents |
+| `GET`, `PUT`, `DELETE /documents/{path}` | Read, write or delete one document |
+| `POST /uploads?name=report.pdf&replace=false` | Add a file; the request body is the file itself |
+| `GET /uploads/{id}` | Upload progress: `queued`, `processing`, `indexed` or `failed` |
+| `POST /ingest?full=false` | Sync the index with `DOCS_DIR` |
+| `POST /eval` | Run the labelled queries |
+| `GET /health` | Status, counts and active models |
 
-## Security and operations
+Errors have the form `{"error": {"code", "message", "request_id"}}`.
 
-- **Auth:** set `API_KEY` to require `X-API-Key` on everything except `/health` and the static UI (the UI prompts for the key and keeps it in `sessionStorage` only). Keys are compared in constant time.
-- **Rate limiting:** per-client token bucket (`RATE_LIMIT_PER_MIN`, default 120; agent calls cost 5, re-index/eval 20). Responses carry `Retry-After`. In-memory, so for multiple replicas use a shared limiter at your gateway. Set `TRUST_PROXY=1` only behind a proxy you control.
-- **Input limits:** query length (`MAX_QUERY_CHARS`), document size and count, and upload size (`MAX_UPLOAD_BYTES`, enforced while bytes arrive). Paths are validated (relative, supported types only, no traversal or symlink escape), file contents must match their extension, oversized Word archives are refused before parsing, and writes are atomic.
-- **Read-only mode:** `READ_ONLY=1` disables every mutation.
-- **Browser hardening:** strict Content-Security-Policy (no inline script/style, no `eval`), `nosniff`, `X-Frame-Options: DENY`. Untrusted text (documents, model output) is rendered through a small safe Markdown renderer that never uses `innerHTML` and only allows `http(s)`, `mailto`, relative and `#` links.
-- **Prompt injection:** the synthesis prompt treats retrieved passages as untrusted data.
-- **Resilience:** the API waits for Qdrant at start-up; language-model calls share one bounded timeout and fall back to offline answers; a failing tool is isolated; `/ask/stream` always ends with `done` or `error`; the container runs as a non-root user.
-- **Logging:** one access-log line per request with a request id (`X-Request-Id` is echoed back; send your own to correlate).
+</details>
 
-## Improving the models (the part that makes this yours)
+## Security
 
-```bash
-make data            # synthesize (query, passage) pairs + router labels from data/docs
-                     #   add --llm to have Groq/Gemini write paraphrased queries (one call per passage)
-make train-router    # BERT-tiny: identifier vs conceptual. About 40 s on a laptop CPU
-make train-dense     # contrastive fine-tune, in-batch negatives (+ optional hard negatives)
-make train-sparse    # SPLADE fine-tune: contrastive + FLOPS sparsity regulariser
-# then point DENSE_MODEL / SPARSE_MODEL / ROUTER_MODEL at models/* and re-run: python -m ahsr.ingestion.ingest --full && make eval
-```
+- **Access:** set `API_KEY` to require an `X-API-Key` header on everything except `/health` and the static UI.
+- **Limits:** requests are rate-limited per client, and query, document and upload sizes are capped.
+- **Files:** paths and file contents are validated, and writes are atomic.
+- **Browser:** a strict Content Security Policy applies, and document text is never inserted as raw HTML.
+- **Model prompts:** retrieved passages are marked as untrusted data.
 
-## Evaluate
+> [!WARNING]
+> Set `API_KEY` before exposing the app to a network. Without it, anyone who can reach the app can edit your documents.
+> Add persistent storage at `/app/data` if you deploy the container, or set `READ_ONLY=1`.
 
-`make train-router` finishes by comparing the new router with the built-in rules on 60 hand-written queries it never saw
-(`data/eval/router.jsonl`). Here it got 60 right against 53 for the rules. Those queries and the training templates share an
-author, so treat that as encouraging rather than proof, and add your own queries. Trained weights are not in the repository.
+## Development
 
-`make eval` prints a dense / sparse / flat-hybrid / router-hybrid table (Recall@k, MRR by query type); the
-**Evaluate** page shows the same with a per-query drill-down. CI fails if router-hybrid MRR drops below a
-threshold. Replace `data/docs` and `data/eval/queries.jsonl` with your real corpus and 100-200 labelled
-queries before trusting any number.
-
-## Deploy
-
-- **Local/demo:** `make up` (Qdrant + API via Docker Compose; HF weights cached in a volume; documents bind-mounted from `./data`). Qdrant is published on localhost only.
-- **Cloud:** Qdrant Cloud (free tier) + the Docker image on Cloud Run / Fly.io / Railway; set `QDRANT_URL`, `QDRANT_API_KEY`, `GROQ_API_KEY` and/or `GEMINI_API_KEY`, and **`API_KEY`** (the UI can edit your documents). Use a CUDA torch build for GPU hosts. Mount persistent storage at `/app/data` if users will upload documents, or set `READ_ONLY=1`.
-- **Next for production:** shared (Redis) query-embedding cache and rate limiter, LangGraph checkpointer, Langfuse/LangSmith tracing, token-level answer streaming, multi-turn follow-ups.
-
-## Testing
-
-```bash
-make test                 # Python + UI unit tests, offline
-make lint                 # Pyflakes + JavaScript syntax checks
-python scripts/smoke.py   # Start the real API locally and exercise HTTP + SSE paths
-```
-
-CI installs the package and runs the smoke check on Python 3.10 and 3.12. The smoke check uses hash encoders and in-memory Qdrant; it does not download models or require an API key.
-
-## Status
-
-| Verified locally (2026-12-31, Windows 11, Python 3.12) | Not verified |
+| Task | Command |
 |---|---|
-| Offline test suite, HTTP smoke test, and a browser run covering uploads, duplicates, replacement, failures, search, answers and phone width | Docker image and Compose (the Docker daemon was not running) |
-| Real `bge-small` and `splade-mini` / `splade-small` inference on CPU, on-disk Qdrant across a restart, parallel questions | Live Groq and Gemini answers (no keys were available). Error handling is tested against stubbed responses |
-| Router training end to end; dense and sparse training for three steps, with the checkpoints loading in the app | Retrieval quality on a real corpus, and full dense/sparse fine-tuning |
+| Python tests (offline) | `python -m pytest -q` |
+| UI tests (Node 18+) | `node --test tests/web/pure.test.mjs` |
+| Lint | `python -m pyflakes src tests scripts` |
+| HTTP smoke test | `python scripts/smoke.py` |
+| Retrieval evaluation | `python -m ahsr.eval.evaluate` |
+| Rebuild the index | `python -m ahsr.ingestion.ingest --full` |
 
-With the real models the bundled 18 queries score MRR 0.97 (routed hybrid). Five short documents are far too few to
-separate the methods, so use your own corpus before drawing conclusions.
+Run these inside the virtual environment. On macOS and Linux, the [`Makefile`](Makefile) has shortcuts such as
+`make test`, `make lint` and `make serve`.
 
-The bundled hash encoder evaluation is a small synthetic regression fixture, not evidence of retrieval quality on a real corpus. Downloaded and trained weights under the root `models/` folder are ignored by Git; the source package `src/ahsr/models/` is not.
+<details>
+<summary><b>Train your own models</b></summary>
 
-## Layout
+<br>
 
+```bash
+make data            # build training pairs from data/docs
+make train-router    # exact or conceptual query? About 40 s on a laptop CPU
+make train-dense     # fine-tune the meaning model
+make train-sparse    # fine-tune the exact-term model
 ```
+
+Then point `ROUTER_MODEL`, `DENSE_MODEL` or `SPARSE_MODEL` at the new folder under `models/`, rebuild the index and run
+the evaluation. Trained weights are not included in this repository.
+
+On 60 hand-written queries kept out of training, the trained router got 60 right and the built-in rules 53. The queries
+and training templates share an author, so test on your own queries before relying on this.
+
+</details>
+
+<details>
+<summary><b>Project structure</b></summary>
+
+<br>
+
+```text
 src/ahsr/
-  models/      runtime.py dense.py sparse.py hashing.py cached.py   encoders (PyTorch/HF + offline stand-ins, query cache)
-  router/      heuristic.py classifier.py                 query router
-  ingestion/   chunker.py extract.py library.py uploads.py ingest.py   file formats, document store, uploads, indexing
-  retrieval/   store.py hybrid.py                         Qdrant wrapper, weighted RRF
-  agent/       graph.py llm.py providers.py               LangGraph workflow, Groq/Gemini chain, offline answers
-  tools/       external.py                                code search, GitHub issues
-  service.py   suggest.py                                 framework-free application layer (what the API calls)
-  api/         main.py                                    FastAPI: auth, limits, errors, SSE, static UI
-  web/                                                    the UI: index.html, css/, js/ (ES modules), fonts/
-  eval/        evaluate.py                                ablation + CI gate
-  training/    synth_data.py train_*.py                   data synthesis and fine-tuning
-tests/         pytest suite; tests/web/ = node:test for Markdown parser, highlighter, term matcher
+├── agent/        LangGraph workflow, Groq and Gemini chain, offline answers
+├── api/          FastAPI app: routes, auth, limits, streaming
+├── eval/         retrieval evaluation and CI gate
+├── ingestion/    file extraction, chunking, uploads, indexing
+├── models/       dense and sparse encoders, offline stand-ins
+├── retrieval/    Qdrant store and rank fusion
+├── router/       query router
+├── tools/        code and GitHub issue search
+├── training/     data synthesis and fine-tuning
+├── web/          UI: HTML, CSS and JavaScript modules, no build step
+└── service.py    application layer used by the API
+tests/            Python and UI tests
+scripts/          HTTP smoke test
+data/             sample documents and evaluation queries
 ```
 
-Fonts: Bitter and DM Sans (SIL OFL, licences in `src/ahsr/web/fonts/`), DejaVu Sans Mono (Bitstream Vera licence).
+</details>
+
+## Project status
+
+Version 0.3.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
+real models.
+
+Not yet verified: live Groq and Gemini answers, the Docker setup, and search quality on a large real-world collection.
+On the 18 bundled sample queries, combined search scores 0.97 MRR (mean reciprocal rank; 1.0 is perfect), but five short
+documents are too few to draw conclusions from. See [`PROJECT_STATUS.md`](PROJECT_STATUS.md) and
+[`CHANGELOG.md`](CHANGELOG.md) for details.
+
+## License
+
+Released under the [MIT License](LICENSE). Bundled fonts: Bitter and DM Sans (SIL Open Font License) and DejaVu Sans Mono
+(Bitstream Vera license).
