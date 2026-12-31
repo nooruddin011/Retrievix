@@ -14,6 +14,7 @@ _IDENT = {name: pat for name, pat, _ in PATTERNS if name in ("error_code", "cli_
 _ORDER = ("error_code", "cli_flag", "dotted_path", "snake_case")
 _VERBS = {"add", "cancel", "change", "configure", "create", "delete", "disable", "download", "enable", "install",
           "remove", "rotate", "set", "terminate", "update", "upgrade"}
+_LOCATION = re.compile(r"^(?:page|rows?) \d", re.I)        # "Page 3" says where, not what
 _SKIP_HEADINGS = {"overview", "introduction", "contents", "table of contents", "usage", "notes"}
 
 
@@ -35,7 +36,7 @@ def _priority(ident: str) -> int:
 
 def _concept(heading: str) -> str | None:
     h = re.sub(r"^[\w.\-]+:\s*", "", heading).strip()
-    if not (3 <= len(h) <= 60) or h.lower() in _SKIP_HEADINGS or _identifier(h):
+    if not (3 <= len(h) <= 60) or h.lower() in _SKIP_HEADINGS or _LOCATION.match(h) or _identifier(h):
         return None
     low = h[0].lower() + h[1:]
     return f"how do I {low}" if low.split()[0].lower() in _VERBS else low

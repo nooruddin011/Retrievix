@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tokenizeCode } from "../../src/ahsr/web/js/highlight.js";
 import { isSafeUrl, parseInline, parseMarkdown } from "../../src/ahsr/web/js/markdown.js";
+import { describeRoute } from "../../src/ahsr/web/js/ui/balance.js";
+import { answerStatus, writerLabel } from "../../src/ahsr/web/js/writer.js";
 import { queryTerms, splitByTerms } from "../../src/ahsr/web/js/terms.js";
 
 const types = (nodes) => nodes.map((n) => n.t);
@@ -104,4 +106,25 @@ test("splitByTerms is case-insensitive, respects word boundaries and loses no te
 test("special regex characters in queries cannot break matching", () => {
   const text = "call a.b(c) [x] (y)* now";
   assert.equal(splitByTerms(text, queryTerms("a.b(c) [x] (y)*")).map((s) => s.text).join(""), text);
+});
+
+test("answers are credited to whoever wrote them", () => {
+  assert.equal(writerLabel("groq").text, "Written by Groq");
+  assert.equal(writerLabel("gemini").hosted, true);
+  assert.deepEqual([writerLabel("offline").text, writerLabel("offline").hosted], ["Quoted from sources", false]);
+  assert.match(writerLabel("offline", true).title, /was available/);
+  assert.match(writerLabel("offline", false).title, /is configured/);
+});
+
+test("status panel shows the model in use and what is left", () => {
+  const t = (provider, model, available) => ({ provider, model, available });
+  assert.deepEqual(answerStatus([]), ["Quoted from sources", "No API key set"]);
+  assert.deepEqual(answerStatus([t("groq", "a", false), t("groq", "b", true), t("gemini", "g", true)]), ["Groq", "b, 1 backup ready"]);
+  assert.deepEqual(answerStatus([t("gemini", "g", true)]), ["Gemini", "g"]);
+  assert.equal(answerStatus([t("groq", "a", false)])[1], "Free limits reached or keys rejected");
+});
+
+test("the routing note only mentions an identifier when there is one", () => {
+  assert.equal(describeRoute({ label: "mixed", reasons: ["cli_flag"] }), "Mixes a CLI flag with plain language. Weighing both.");
+  assert.doesNotMatch(describeRoute({ label: "mixed", reasons: [] }), /identifier/);
 });

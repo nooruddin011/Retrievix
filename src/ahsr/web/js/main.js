@@ -2,13 +2,14 @@ import { api } from "./api.js";
 import { $, h, icon, mount, plural } from "./dom.js";
 import { onRoute, buildHash } from "./router.js";
 import { applyTheme, prefs } from "./state.js";
+import { answerStatus } from "./writer.js";
 import { keyDialog } from "./ui/dialogs.js";
 import { toast } from "./ui/feedback.js";
 import { EvaluateView } from "./views/evaluate.js";
 import { LibraryView } from "./views/library.js";
 import { SearchView } from "./views/search.js";
 
-let health = { reachable: false, app_name: "Hybrid Search", max_query_chars: 2000 };
+let health = { reachable: false, app_name: "Retrievix", max_query_chars: 2000 };
 const ctx = { health: () => health, refreshHealth };
 
 const NAV = [["search", "Search", "search"], ["library", "Library", "library"], ["evaluate", "Evaluate", "chart"]];
@@ -58,7 +59,7 @@ function paintPanel() {
   const hs = health, up = hs.uptime_s ?? 0;
   mount(panel, h("h2", {}, "System"), h("dl", {},
     row("Search engines", hs.demo_mode ? "Offline stand-ins" : "Hugging Face models", hs.demo_mode ? "Demo quality" : hs.encoder_backend),
-    row("Answers", hs.llm_mode === "claude" ? "Claude" : "Offline extraction", hs.llm_mode === "claude" ? "" : "No API key set"),
+    row("Answers", ...answerStatus(hs.llm_targets)),
     row("Extra tools", hs.tools?.length ? hs.tools.join(", ").replace(/_/g, " ") : "None configured"),
     row("Index", `${plural(hs.chunks ?? 0, "passage")} in ${plural(hs.documents ?? 0, "document")}`),
     row("Access", hs.read_only ? "Read-only" : "Can edit documents"),

@@ -58,6 +58,26 @@ export const api = {
   documents: (o) => request("GET", "/documents", undefined, o),
   document: (path, o) => request("GET", docUrl(path), undefined, o),
   saveDocument: (path, content, o) => request("PUT", docUrl(path), { content }, { timeout: 120000, ...o }),
+  uploadStatus: (id, o) => request("GET", `/uploads/${encodeURIComponent(id)}`, undefined, o),
+  /** Sends the file as the request body. XMLHttpRequest because fetch can't report upload progress. */
+  uploadFile(file, { replace = false, onProgress } = {}) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/uploads?name=${encodeURIComponent(file.name)}&replace=${replace}`);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      if (prefs.apiKey) xhr.setRequestHeader("X-API-Key", prefs.apiKey);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+      xhr.onerror = () => reject(new ApiError(0, "network", "Can’t reach the server."));
+      xhr.onload = () => {
+        let body = {}; try { body = JSON.parse(xhr.responseText); } catch { /* non-JSON error */ }
+        if (xhr.status >= 200 && xhr.status < 300) return resolve(body);
+        const e = body.error || {};
+        if (xhr.status === 401) dispatchEvent(new CustomEvent("hs:auth"));
+        reject(new ApiError(xhr.status, e.code || "http_error", e.message || `Upload failed (${xhr.status}).`, Number(xhr.getResponseHeader("Retry-After")) || 0));
+      };
+      xhr.send(file);
+    });
+  },
   deleteDocument: (path, o) => request("DELETE", docUrl(path), undefined, o),
   reindex: (full = false, o) => request("POST", `/ingest?full=${full}`, undefined, { timeout: 300000, ...o }),
   evaluate: (k = 5, o) => request("POST", "/eval", { k }, { timeout: 300000, ...o }),

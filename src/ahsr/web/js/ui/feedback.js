@@ -1,11 +1,13 @@
 import { h, icon } from "../dom.js";
 
+const MAX_VISIBLE = 3;               // a batch of uploads must not bury the page
 let host;
 export function toast(message, { kind = "info", timeout = 4500 } = {}) {
   host ||= document.body.appendChild(h("div", { id: "toasts", role: "status", "aria-live": "polite" }));
   const t = h("div", { class: `toast ${kind}` }, icon(kind === "error" ? "alert" : kind === "ok" ? "check" : "info", 16), h("span", {}, message),
     h("button", { type: "button", class: "icon-btn sm", "aria-label": "Dismiss", onclick: () => t.remove() }, icon("x", 14)));
   host.append(t);
+  while (host.children.length > MAX_VISIBLE) (host.querySelector(".toast:not(.error)") || host.firstElementChild).remove();
   if (timeout) setTimeout(() => t.remove(), timeout);
   return t;
 }

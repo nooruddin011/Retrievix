@@ -22,6 +22,7 @@ def _qsparse(sv: SparseVec) -> qm.SparseVector:
 class HybridStore:
     def __init__(self, s: Settings):
         self.name = s.collection
+        self.signature = s.index_signature
         url = s.qdrant_url
         if url == ":memory:":
             self.client = QdrantClient(":memory:")
@@ -53,12 +54,15 @@ class HybridStore:
             self.client.delete_collection(self.name)
 
     def compatible(self, dense_dim: int) -> bool:
-        """False if the existing collection was built with a different dense vector size."""
+        """False if the existing collection was built with other models or another dense vector size."""
         if not self.exists():
             return True
         try:
             vectors = self.client.get_collection(self.name).config.params.vectors
-            return int(vectors[DENSE].size) == int(dense_dim)
+            if int(vectors[DENSE].size) != int(dense_dim):
+                return False
+            sample, _ = self.client.scroll(self.name, limit=1, with_payload=["index_signature"], with_vectors=False)
+            return not sample or (sample[0].payload or {}).get("index_signature") == self.signature
         except Exception:                                       # unknown layout: don't guess
             return False
 
@@ -83,7 +87,7 @@ class HybridStore:
             return
         points = [
             qm.PointStruct(id=c.id, vector={DENSE: dense[i].tolist(), SPARSE: _qsparse(sparse[i])},
-                           payload={**c.metadata, "text": c.text})
+                           payload={**c.metadata, "text": c.text, "index_signature": self.signature})
             for i, c in enumerate(chunks)
         ]
         self.client.upsert(self.name, points=points, wait=True)

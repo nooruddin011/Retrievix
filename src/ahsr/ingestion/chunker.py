@@ -63,9 +63,9 @@ def _blocks(lines: list[str]) -> list[str]:
     return blocks
 
 
-def _split_long(block: str, max_chars: int) -> list[str]:
+def _split_long(block: str, max_chars: int, code_atomic: bool = True) -> list[str]:
     """Split an over-long prose block on line, then sentence, then word boundaries. Code is atomic."""
-    if len(block) <= max_chars or FENCE.match(block.lstrip().split("\n", 1)[0]):
+    if len(block) <= max_chars or code_atomic and FENCE.match(block.lstrip().split("\n", 1)[0]):
         return [block]
     lines = block.split("\n")
     sep, units = ("\n", lines) if len(lines) > 1 else (" ", SENTENCE.split(block))
@@ -94,6 +94,28 @@ def _split_long(block: str, max_chars: int) -> list[str]:
     return out
 
 
+def pack_blocks(blocks: list[str], max_chars: int) -> list[list[str]]:
+    """Group consecutive blocks into passages of up to ``max_chars``."""
+    packs, cur, size = [], [], 0
+    for b in blocks:
+        if cur and size + len(b) > max_chars:
+            packs.append(cur)
+            cur, size = [], 0
+        cur.append(b)
+        size += len(b)
+    if cur:
+        packs.append(cur)
+    return packs
+
+
+def build_chunk(source: str, title: str, section: str, index: int, pack: list[str], **extra) -> Chunk:
+    body = "\n\n".join(pack)
+    return Chunk(id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}#{index}#{sha1_hex(body, 12)}")),
+                 text=f"{section}\n\n{body}",
+                 metadata={"source": source, "title": title, "section": section, "chunk_index": index,
+                           "chars": len(body), **extra})
+
+
 def chunk_markdown(text: str, source: str, max_chars: int = 1200) -> list[Chunk]:
     chunks: list[Chunk] = []
     doc_title = ""
@@ -103,22 +125,6 @@ def chunk_markdown(text: str, source: str, max_chars: int = 1200) -> list[Chunk]
         if not blocks:
             continue
         breadcrumb = " > ".join(path) if path else doc_title
-        packs, cur, size = [], [], 0
-        for b in blocks:
-            if cur and size + len(b) > max_chars:
-                packs.append(cur)
-                cur, size = [], 0
-            cur.append(b)
-            size += len(b)
-        if cur:
-            packs.append(cur)
-        for pack in packs:
-            i = len(chunks)
-            body = "\n\n".join(pack)
-            chunks.append(Chunk(
-                id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source}#{i}#{sha1_hex(body, 12)}")),
-                text=f"{breadcrumb}\n\n{body}",
-                metadata={"source": source, "title": doc_title, "section": breadcrumb,
-                          "chunk_index": i, "chars": len(body)},
-            ))
+        for pack in pack_blocks(blocks, max_chars):
+            chunks.append(build_chunk(source, doc_title, breadcrumb, len(chunks), pack))
     return chunks

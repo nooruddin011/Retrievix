@@ -1,7 +1,7 @@
 """FastAPI adapter over ``SearchService``.
 
 Retrieval:   POST /search  /route          Agent:  POST /ask  /ask/stream (SSE)
-Library:     GET /documents, GET|PUT|DELETE /documents/{path}, POST /ingest
+Library:     GET /documents, GET|PUT|DELETE /documents/{path}, POST /uploads, GET /uploads/{id}, POST /ingest
 Operations:  GET /health   POST /eval      UI:     GET /  (static, served from ahsr/web)
 
 Every error is returned as ``{"error": {"code", "message", "request_id"}}``.
@@ -18,7 +18,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -45,11 +46,13 @@ _CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    get_service()                    # warm models, connect to Qdrant, sync the index at startup
+    svc = get_service()              # connect to Qdrant, sync the index at startup
     yield
+    svc.close()
+    get_service.cache_clear()
 
 
-app = FastAPI(title="Agentic Hybrid Search Router", version=__version__, lifespan=lifespan)
+app = FastAPI(title="Retrievix", version=__version__, lifespan=lifespan)
 
 if _settings.cors_origins:
     app.add_middleware(CORSMiddleware, allow_origins=_settings.cors_origins, allow_methods=["*"],
@@ -218,6 +221,31 @@ def put_document(path: str, body: DocumentBody, svc: SearchService = Depends(get
 @app.delete("/documents/{path:path}", tags=["library"], dependencies=[guard(5)])
 def delete_document(path: str, svc: SearchService = Depends(get_service)):
     return svc.delete_document(path)
+
+
+@app.post("/uploads", tags=["library"], status_code=202, dependencies=[guard(5)], openapi_extra={
+    "requestBody": {"required": True, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+async def upload(request: Request, name: str = Query(min_length=1, max_length=400), replace: bool = False,
+                 svc: SearchService = Depends(get_service)):
+    """The request body is the file itself. Reading it here, after the guard, means a caller without a key
+    or over the size limit is refused before the body is stored."""
+    declared = request.headers.get("content-length", "")
+    rel = await run_in_threadpool(svc.begin_upload, name, replace, int(declared) if declared.isdigit() else None)
+    receiver = await run_in_threadpool(svc.open_upload)
+    try:
+        async for block in request.stream():
+            await run_in_threadpool(receiver.write, block)
+        digest = receiver.close()
+    except BaseException:                                # too large, or the client went away
+        receiver.abort()
+        raise
+    out = await run_in_threadpool(svc.finish_upload, receiver.path, rel, receiver.size, digest, replace)
+    return JSONResponse(out, status_code=200 if out["duplicate"] else 202)
+
+
+@app.get("/uploads/{job_id}", tags=["library"], dependencies=[guard(0.25)])
+def upload_status(job_id: str, svc: SearchService = Depends(get_service)):
+    return svc.upload_status(job_id)
 
 
 @app.post("/ingest", tags=["library"], dependencies=[guard(20)])

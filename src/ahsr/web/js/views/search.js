@@ -4,6 +4,7 @@ import { renderMarkdown } from "../mdrender.js";
 import { buildHash, navigate } from "../router.js";
 import { history, prefs } from "../state.js";
 import { queryTerms } from "../terms.js";
+import { writerLabel } from "../writer.js";
 import { createBalance } from "../ui/balance.js";
 import { announce, emptyState, errorBlock, notice, skeleton, toast } from "../ui/feedback.js";
 import { passageRow } from "../ui/passage.js";
@@ -65,9 +66,9 @@ export function SearchView(ctx) {
     input.value = q; autosize(); liveRoute.cancel();
     el.dataset.hasQuery = q ? "true" : "false";
     stage.dataset.view = params.view === "compare" ? "compare" : "fused";
-    if (!q) { cancel(); balance.idle(); home(); input.focus(); document.title = `${ctx.health().app_name || "Hybrid Search"}`; return; }
+    if (!q) { cancel(); balance.idle(); home(); input.focus(); document.title = `${ctx.health().app_name || "Retrievix"}`; return; }
     history.add(q, m);
-    document.title = `${q} · ${ctx.health().app_name || "Hybrid Search"}`;
+    document.title = `${q} · ${ctx.health().app_name || "Retrievix"}`;
     m === "ask" ? runAsk(q) : runSearch(q);
     api.route(q).then((r) => { if (input.value.trim() === q) balance.set(r); }).catch(() => {});
   }
@@ -86,7 +87,7 @@ export function SearchView(ctx) {
     const health = ctx.health();
     const blocks = [];
     if (health.chunks === 0) {
-      blocks.push(emptyState({ title: "There’s nothing to search yet", body: "Add some Markdown documents and they’ll be indexed straight away.",
+      blocks.push(emptyState({ title: "There’s nothing to search yet", body: "Add some documents and they’ll be indexed straight away.",
         actions: [h("a", { class: "btn primary", href: "#/library" }, icon("plus", 16), "Add documents")] }));
     } else {
       const slot = h("div", { class: "home-block" });
@@ -132,10 +133,10 @@ export function SearchView(ctx) {
     if (statuses.every((s) => s === "none")) parts.push(notice("warn", "Nothing relevant found", "Try different words, or add the missing documentation to the Library."));
     else if (statuses.includes("weak")) parts.push(notice("warn", "Some of this is unconfirmed", "For part of the question nothing was confirmed as relevant, so the closest matches are shown and marked as unconfirmed."));
     parts.push(renderMarkdown(f.answer, { cite: sources.cite }));
-    const claude = f.llm_mode === "claude";
+    const writer = writerLabel(f.llm_mode, Boolean(ctx.health().llm_targets?.length));
     const copy = h("button", { type: "button", class: "btn sm", onclick: async () => { toast((await copyText(f.answer)) ? "Answer copied" : "Couldn’t copy", { kind: "ok", timeout: 1800 }); } }, icon("copy", 14), "Copy answer");
     parts.push(h("div", { class: "answer-foot" },
-      h("span", { class: `chip ${claude ? "" : "muted"}`, title: claude ? "Written by Claude from the sources listed." : "No language model is configured, so this is assembled from the best passages rather than written." }, claude ? "Written by Claude" : "Quoted from sources"),
+      h("span", { class: `chip ${writer.hosted ? "" : "muted"}`, title: writer.title }, writer.text),
       h("span", { class: "foot-meta" }, fmtMs(f.took_ms)), h("span", { class: "grow" }), copy,
       h("button", { type: "button", class: "btn sm", onclick: () => submit(q, "search") }, icon("search", 14), "See the passages")));
     body.replaceChildren(...parts);

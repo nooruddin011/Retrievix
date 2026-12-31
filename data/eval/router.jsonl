@@ -1,0 +1,60 @@
+{"query": "ERR_CONNECTION_REFUSED", "label": 1}
+{"query": "ECONNREFUSED 127.0.0.1:5432", "label": 1}
+{"query": "NullPointerException", "label": 1}
+{"query": "TypeError: cannot read properties of undefined", "label": 1}
+{"query": "HTTP 429", "label": 1}
+{"query": "E0308", "label": 1}
+{"query": "sudo systemctl restart nginx", "label": 1}
+{"query": "kubectl rollout undo", "label": 1}
+{"query": "nginx.conf", "label": 1}
+{"query": "docker-compose.override.yml", "label": 1}
+{"query": "max_connections", "label": 1}
+{"query": "PGPASSWORD", "label": 1}
+{"query": "useEffect", "label": 1}
+{"query": "client.invoices.list(limit=10)", "label": 1}
+{"query": "--no-cache-dir", "label": 1}
+{"query": "-Xmx2g", "label": 1}
+{"query": "git rebase --onto", "label": 1}
+{"query": "what does --force-with-lease do", "label": 1}
+{"query": "meaning of ORA-12154", "label": 1}
+{"query": "X-Request-Id header", "label": 1}
+{"query": "/v1/webhooks/{id}", "label": 1}
+{"query": "SSL_CERT_FILE", "label": 1}
+{"query": "react-router-dom v6.4.1", "label": 1}
+{"query": "ERR_0x7B20 fix", "label": 1}
+{"query": "asyncio.gather return_exceptions", "label": 1}
+{"query": "AWS_REGION", "label": 1}
+{"query": "exit code 137", "label": 1}
+{"query": "libssl.so.1.1", "label": 1}
+{"query": "application/x-ndjson", "label": 1}
+{"query": "where is retry_backoff_ms set", "label": 1}
+{"query": "how do I get my money back", "label": 0}
+{"query": "the page is slow to load", "label": 0}
+{"query": "can two people edit the same file", "label": 0}
+{"query": "why was I charged twice this month", "label": 0}
+{"query": "my password reset email never arrives", "label": 0}
+{"query": "what happens when my trial ends", "label": 0}
+{"query": "best way to keep secrets out of source control", "label": 0}
+{"query": "move my data to another region", "label": 0}
+{"query": "who can see my private projects", "label": 0}
+{"query": "undo the last deployment", "label": 0}
+{"query": "the build works locally but not on the server", "label": 0}
+{"query": "how long are logs kept", "label": 0}
+{"query": "add a teammate to my account", "label": 0}
+{"query": "is there a limit on file size", "label": 0}
+{"query": "get notified when something breaks", "label": 0}
+{"query": "difference between staging and production", "label": 0}
+{"query": "how do I upgrade from version 2 to version 3", "label": 0}
+{"query": "search returns nothing for words I know exist", "label": 0}
+{"query": "connect to the database from my laptop", "label": 0}
+{"query": "make the app work offline", "label": 0}
+{"query": "why does it ask me to sign in every day", "label": 0}
+{"query": "export everything as a spreadsheet", "label": 0}
+{"query": "turn off marketing emails", "label": 0}
+{"query": "speed up the first request after a quiet period", "label": 0}
+{"query": "how to share a link that expires", "label": 0}
+{"query": "restore something I deleted by mistake", "label": 0}
+{"query": "use my own domain name", "label": 0}
+{"query": "run a job every night at 2", "label": 0}
+{"query": "why do some users get an old version", "label": 0}
+{"query": "explain how billing works for 12 months", "label": 0}

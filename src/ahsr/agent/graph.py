@@ -49,6 +49,7 @@ class AgentState(TypedDict, total=False):
     results: Annotated[list[dict], operator.add]     # fan-in from parallel branches
     trace: Annotated[list[str], operator.add]
     answer: str
+    answered_by: str               # groq | gemini | offline: who actually wrote the answer
     citations: list[dict]
     research: list[dict]           # per-sub-question summaries (ordered, with citation refs)
 
@@ -204,7 +205,8 @@ def build_agent(retriever, llm, tools: list, s: Settings):
         order = {q: i for i, q in enumerate(st["sub_queries"])}
         results = sorted(st["results"], key=lambda r: order.get(r["sub_query"], 0))
         view, citations = build_evidence(results)
-        return {"answer": llm.synthesize(st["question"], view), "citations": citations,
+        answer, answered_by = llm.answer(st["question"], view)
+        return {"answer": answer, "answered_by": answered_by, "citations": citations,
                 "research": [summarize_result(r, r["refs"]) for r in view],
                 "trace": [f"synthesize -> {len(citations)} citations"]}
 

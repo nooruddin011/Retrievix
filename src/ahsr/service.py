@@ -5,6 +5,7 @@ testable without an HTTP stack and keeps the API module declarative.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import threading
@@ -16,11 +17,13 @@ from typing import Iterator
 from ahsr import __version__
 from ahsr.agent.graph import summarize_result
 from ahsr.container import Container, get_container
-from ahsr.errors import BadRequest, Conflict, Forbidden, NotFound, ServiceError, Unavailable
+from ahsr.errors import BadRequest, Conflict, Forbidden, NotFound, PayloadTooLarge, ServiceError, Unavailable
 from ahsr.eval.evaluate import evaluate_detailed
 from ahsr.ingestion.chunker import chunk_markdown
+from ahsr.ingestion.extract import LOCATORS, ExtractionError, check_signature, file_chunks, format_of
 from ahsr.ingestion.ingest import load_chunks, remove_document, sync_directory, sync_document
-from ahsr.ingestion.library import DocumentLibrary, normalize_doc_path
+from ahsr.ingestion.library import SUPPORTED, DocumentLibrary, normalize_doc_path, upload_path
+from ahsr.ingestion.uploads import UploadJob, UploadManager
 from ahsr.retrieval.hybrid import MODES
 from ahsr.suggest import suggest_queries
 
@@ -40,6 +43,14 @@ class SearchService:
         self._index_lock = threading.Lock()
         self._eval_lock = threading.Lock()
         self._suggestions: tuple[tuple, list[dict]] | None = None
+        self.uploads = UploadManager(self.library, container.store, container.dense, container.sparse,
+                                     self._index_lock, on_change=self._documents_changed)
+
+    def _documents_changed(self) -> None:
+        self._suggestions = None
+
+    def close(self) -> None:
+        self.uploads.close()
 
     # -- validation ------------------------------------------------------------------------------
     def clean_text(self, text: str, field: str = "query") -> str:
@@ -60,9 +71,11 @@ class SearchService:
         info = {"app_name": self.s.app_name, "version": __version__,
                 "encoder_backend": self.s.encoder_backend, "demo_mode": self.s.demo_mode,
                 "llm": type(self.c.llm).__name__, "llm_mode": self.c.llm.mode,
+                "llm_targets": self.c.llm.status(),
                 "tools": [t.name for t in self.c.tools], "auth_required": bool(self.s.api_key),
                 "read_only": self.s.read_only, "max_query_chars": self.s.max_query_chars,
-                "max_doc_bytes": self.s.max_doc_bytes, "uptime_s": int(time.time() - self.started_at)}
+                "max_doc_bytes": self.s.max_doc_bytes,
+                "max_upload_bytes": self.s.max_upload_bytes, "upload_formats": list(SUPPORTED), "uptime_s": int(time.time() - self.started_at)}
         try:
             info.update(status="ok", chunks=self.c.store.count(), documents=len(self.library.paths()))
         except Exception as e:
@@ -95,7 +108,8 @@ class SearchService:
         top = max((h.score for h in res.hits), default=0.0)
         hits = [{"id": h.id, "score": round(h.score, 5), "rel": round(h.score / top, 3) if top else 0.0,
                  "source": h.source, "section": h.title, "origin": h.origin, "ranks": h.ranks,
-                 "text": h.text, "body": h.body} for h in res.hits]
+                 "text": h.text, "body": h.body,
+                 **{k: h.payload[k] for k in LOCATORS if k in h.payload}} for h in res.hits]
         return {"query": q, "mode": res.mode, "routed": res.routed,
                 "route": self._route_dict(res.route, res.routed), "hits": hits, "took_ms": _ms(t0)}
 
@@ -110,7 +124,7 @@ class SearchService:
             raise Unavailable("The agent could not complete this question. Try again.") from e
         return {"question": q, "answer": out["answer"], "citations": out["citations"],
                 "sub_queries": out["sub_queries"], "trace": out["trace"], "research": out["research"],
-                "took_ms": _ms(t0), "llm_mode": self.c.llm.mode}
+                "took_ms": _ms(t0), "llm_mode": out["answered_by"]}
 
     def ask_events(self, question: str) -> Iterator[dict]:
         """Yield ``{"event", "data"}`` dicts as the graph progresses. Failures become an ``error`` event."""
@@ -131,7 +145,7 @@ class SearchService:
                         elif node == "synthesize":
                             yield {"event": "synthesize", "data": {
                                 "answer": p["answer"], "citations": p["citations"], "research": p["research"],
-                                "took_ms": _ms(t0), "llm_mode": self.c.llm.mode}}
+                                "took_ms": _ms(t0), "llm_mode": p["answered_by"]}}
             yield {"event": "done", "data": {"took_ms": _ms(t0)}}
         except Exception:
             log.exception("agent stream failed")
@@ -160,28 +174,40 @@ class SearchService:
             return {}
 
     def list_documents(self) -> dict:
+        uploads = self.uploads.list()              # before the index: a job seen as done is then fully visible below
         indexed = self._indexed()
         docs, total_chunks, total_indexed = [], 0, 0
         for info in self.library.list():
-            wanted = {c.id for c in chunk_markdown(self.library.read(info.path), info.path)}
-            have = indexed.get(info.path, set())
+            have, error = indexed.get(info.path, set()), None
+            try:
+                wanted = {c.id for c in file_chunks(self.library.root, info.path)}
+            except ExtractionError as e:
+                wanted, error = set(), str(e)
             total_chunks += len(wanted)
             total_indexed += len(have & wanted)
             docs.append({"path": info.path, "title": info.title, "bytes": info.bytes, "modified": info.modified,
-                         "chunks": len(wanted), "indexed": len(have & wanted), "in_sync": have == wanted})
+                         "format": info.format, "error": error,
+                         "chunks": len(wanted), "indexed": len(have & wanted), "in_sync": error is None and have == wanted})
         orphans = sorted(set(indexed) - {d["path"] for d in docs})
         return {"documents": docs, "orphaned": orphans, "read_only": self.s.read_only,
+                "uploads": uploads,
                 "totals": {"documents": len(docs), "chunks": total_chunks, "indexed": total_indexed}}
 
     def get_document(self, path: str) -> dict:
         info = self.library.stat(path)
-        text = self.library.read(path)
-        chunks = chunk_markdown(text, info.path)
+        editable = info.path.lower().endswith(".md")
+        try:
+            chunks, error = file_chunks(self.library.root, info.path), None
+        except ExtractionError as e:
+            chunks, error = [], str(e)
         have = self._indexed().get(info.path, set())
         return {"path": info.path, "title": info.title, "bytes": info.bytes, "modified": info.modified,
-                "markdown": text, "in_sync": have == {c.id for c in chunks},
+                "format": info.format, "editable": editable, "error": error,
+                "markdown": self.library.read(path) if editable else "",
+                "in_sync": error is None and have == {c.id for c in chunks},
                 "chunks": [{"id": c.id, "section": c.metadata["section"],
-                            "body": c.text[len(c.metadata["section"]):].lstrip("\n"), "chars": c.metadata["chars"]}
+                            "body": c.text[len(c.metadata["section"]):].lstrip("\n"), "chars": c.metadata["chars"],
+                            **{k: c.metadata[k] for k in LOCATORS if k in c.metadata}}
                            for c in chunks]}
 
     def _locked_index(self):
@@ -206,9 +232,54 @@ class SearchService:
         return {"path": rel, "created": created, "added": added, "removed": removed,
                 "chunks": len(chunk_markdown(content, rel))}
 
+    # -- uploads ---------------------------------------------------------------------------------
+    def begin_upload(self, filename: str, replace: bool = False, size: int | None = None) -> str:
+        """Everything that can be refused before a single byte is accepted. Returns the library path."""
+        self._writable()
+        rel = upload_path(filename)
+        self._check_upload_size(size or 0)
+        if (self.library.root / rel).exists():
+            if not replace:
+                raise Conflict(f"{rel} already exists in the library.", code="document_exists")
+        else:
+            self.library.check_room()
+        return rel
+
+    def _check_upload_size(self, size: int) -> None:
+        if size > self.s.max_upload_bytes:
+            raise PayloadTooLarge(f"Files can be at most {self.s.max_upload_bytes / 1048576:.0f} MB.", code="document_too_large")
+
+    def open_upload(self) -> "UploadReceiver":
+        return UploadReceiver(self)
+
+    def finish_upload(self, temp: Path, rel: str, size: int, sha256: str, replace: bool = False) -> dict:
+        """Check a received file and queue it. ``temp`` is always consumed."""
+        try:
+            if not size:
+                raise BadRequest("The file is empty.", code="empty_document")
+            try:
+                check_signature(temp, format_of(rel))
+            except ExtractionError as e:
+                raise BadRequest(str(e), code="invalid_content") from e
+            existing = self.uploads.duplicate_of(sha256, size)
+            if existing:
+                temp.unlink(missing_ok=True)
+                return {"duplicate": True, "path": existing, "job": None}
+            job = self.uploads.submit(temp, UploadJob(rel, size, sha256, replace))
+            return {"duplicate": False, "path": rel, "job": job.public()}
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+
+    def upload_status(self, job_id: str) -> dict:
+        job = self.uploads.get(job_id)
+        if job is None:
+            raise NotFound("No such upload. The server may have restarted since.", code="upload_not_found")
+        return job.public()
+
     def delete_document(self, path: str) -> dict:
         self._writable()
-        rel = normalize_doc_path(path)
+        rel = normalize_doc_path(path, SUPPORTED)
         self._locked_index()
         try:
             self.library.delete(rel)
@@ -247,6 +318,28 @@ class SearchService:
         finally:
             self._eval_lock.release()
         return {**rep, "n": len(queries), "demo_mode": self.s.demo_mode, "took_ms": _ms(t0)}
+
+
+class UploadReceiver:
+    """Writes an incoming body to a temporary file, enforcing the size limit as bytes arrive."""
+
+    def __init__(self, svc: SearchService):
+        self._svc, self.path = svc, svc.library.new_temp()
+        self._fh, self._hash, self.size = self.path.open("wb"), hashlib.sha256(), 0
+
+    def write(self, block: bytes) -> None:
+        self.size += len(block)
+        self._svc._check_upload_size(self.size)
+        self._hash.update(block)
+        self._fh.write(block)
+
+    def close(self) -> str:
+        self._fh.close()
+        return self._hash.hexdigest()
+
+    def abort(self) -> None:
+        self._fh.close()
+        self.path.unlink(missing_ok=True)
 
 
 @lru_cache(maxsize=1)

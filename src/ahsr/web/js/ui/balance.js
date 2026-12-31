@@ -10,7 +10,7 @@ export function describeRoute(route) {
   const what = route.reasons?.map((r) => WHAT[r]).find(Boolean);
   if (route.label === "identifier") return `Reads as an exact lookup${what ? ` (${what})` : ""}. Leaning on exact matches.`;
   if (route.label === "conceptual") return "Reads as a plain-language question. Leaning on meaning.";
-  return `Mixes an identifier${what ? ` (${what})` : ""} with plain language. Weighing both.`;
+  return what ? `Mixes ${what} with plain language. Weighing both.` : "Could be read either way. Weighing both.";
 }
 
 export function createBalance({ compact = false } = {}) {

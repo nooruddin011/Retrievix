@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 (2026-12-31)
+
+**Added**
+- Free hosted answers: Groq first, then Gemini, then quoted passages. Rate-limited, failing or rejected models are rested and
+  the next is tried. Answers and `/health` report who is answering.
+- Uploads of PDF, Word, text, CSV and Markdown files (`POST /uploads`, `GET /uploads/{id}`): page and row numbers in results,
+  duplicate detection, replace confirmation, progress, 20 MB limit.
+- Small default models for CPU-only machines, loaded on first use, with batch size, thread and token limits in `.env`.
+- Router training on BERT-tiny with a held-out comparison against the built-in rules; `--max-steps` for dense/sparse training.
+
+**Changed**
+- The app is now called Retrievix throughout. Claude/Anthropic support and `ANTHROPIC_API_KEY` / `LLM_MODEL` are removed.
+- Default sparse model is `rasyosef/splade-mini` (MIT) instead of a non-commercial one.
+- `.env.example` keeps the index on disk, so no Qdrant server is needed.
+- PDF, Word, text and CSV files already in `DOCS_DIR` are now indexed too.
+- The index records which models built it and is rebuilt when they change, even if the vector size is the same. Existing
+  indexes are rebuilt once.
+
+**Fixed**
+- Blank settings followed by a comment in `.env` (`API_KEY=   # note`) took the comment as their value.
+- The routing note mentioned an identifier when the query had none; the status panel was cut off on phones.
+
+## Phase 1 (2026-11-27)
+
+- Reconciled repository guidance with the Master Project Brief, CPU-first hardware constraints, CSP/security requirements and no-commit policy.
+- Anchored the generated `models/` ignore rule at repository root so `src/ahsr/models/` source files are visible to Git while root model checkpoints remain ignored.
+- Added checkout import verification and an offline HTTP/SSE smoke check to the Python 3.10/3.12 CI matrix.
+- Docker runtime, downloaded model inference and Gemini integration remain unverified or out of scope for this phase.
+
 ## 0.2.0
 
 **Added**

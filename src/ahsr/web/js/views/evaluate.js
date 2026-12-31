@@ -63,7 +63,7 @@ export function EvaluateView(ctx) {
   return {
     el,
     show() {
-      document.title = `Evaluate · ${ctx.health().app_name || "Hybrid Search"}`;
+      document.title = `Evaluate · ${ctx.health().app_name || "Retrievix"}`;
       setRunning(false);
       if (last) paint();
       else mount(body, emptyState({ title: "No results yet", body: "Evaluation runs every test query through every method. It takes a few seconds." }));

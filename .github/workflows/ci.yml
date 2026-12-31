@@ -9,9 +9,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "${{ matrix.python-version }}" }
-      - run: pip install -e ".[dev]"
-      - run: python -m pyflakes src tests
+      - run: python -m pip install -e ".[dev]"
+      - name: Confirm package imports from checkout
+        run: python -c "import ahsr, ahsr.models, ahsr.container; print(ahsr.__file__); print(ahsr.models.__file__)"
+      - run: python -m pyflakes src tests scripts
       - run: python -m pytest -q
+      - name: Offline HTTP startup and API smoke
+        env: { ENCODER_BACKEND: hash }
+        run: python scripts/smoke.py
       - name: Retrieval regression gate
         env: { ENCODER_BACKEND: hash }
         run: python -m ahsr.eval.evaluate --min-hybrid-mrr 0.8

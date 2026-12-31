@@ -7,7 +7,7 @@ test-py:
 test-web:       ## unit tests for the UI's pure modules (needs Node 18+, no npm install)
 	node --test tests/web/*.test.mjs
 lint:
-	python -m pyflakes src tests
+	python -m pyflakes src tests scripts
 	@for f in $$(find src/ahsr/web -name '*.js'); do node --check $$f || exit 1; done
 eval:           ## retrieval ablation table (set ENCODER_BACKEND=hash to run offline)
 	python -m ahsr.eval.evaluate

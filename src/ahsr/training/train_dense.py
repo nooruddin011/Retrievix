@@ -13,6 +13,8 @@ import torch
 import torch.nn.functional as F
 from transformers import AutoModel, AutoTokenizer
 
+from ahsr.config import get_settings
+from ahsr.models.runtime import cpu_threads
 from ahsr.models.dense import pool
 
 
@@ -24,14 +26,18 @@ def main():
     ap.add_argument("--pooling", default="cls")
     ap.add_argument("--prefix", default="Represent this sentence for searching relevant passages: ")
     ap.add_argument("--epochs", type=int, default=3)
-    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--lr", type=float, default=2e-5)
     ap.add_argument("--temp", type=float, default=0.05)
+    ap.add_argument("--max-steps", type=int, default=0, help="stop early; 0 = all epochs")
     a = ap.parse_args()
+    s = get_settings()
+    torch.set_num_threads(cpu_threads(s.torch_threads))
+    cache = s.model_cache_dir or None
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    tok, model = AutoTokenizer.from_pretrained(a.base), AutoModel.from_pretrained(a.base).to(dev)
-    rows = [json.loads(x) for x in open(a.data) if x.strip()]
+    tok, model = AutoTokenizer.from_pretrained(a.base, cache_dir=cache), AutoModel.from_pretrained(a.base, cache_dir=cache).to(dev)
+    rows = [json.loads(x) for x in open(a.data, encoding="utf-8") if x.strip()]
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
     steps = a.epochs * ((len(rows) + a.batch - 1) // a.batch)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, 0.1 * steps)))
@@ -40,12 +46,13 @@ def main():
         b = tok(texts, padding=True, truncation=True, max_length=max_len, return_tensors="pt").to(dev)
         return F.normalize(pool(model(**b).last_hidden_state, b["attention_mask"], a.pooling), dim=-1)
 
+    step = 0
     model.train()
     for ep in range(a.epochs):
         random.shuffle(rows)
         for i in range(0, len(rows), a.batch):
             batch = rows[i:i + a.batch]
-            if len(batch) < 2:
+            if len(batch) < 2 or a.max_steps and step >= a.max_steps:
                 continue
             q = enc([a.prefix + r["query"] for r in batch], 64)
             docs = [r["positive"] for r in batch]
@@ -55,7 +62,7 @@ def main():
             loss = F.cross_entropy(q @ d.T / a.temp, torch.arange(len(batch), device=dev))
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            opt.step(); sched.step(); opt.zero_grad()
+            opt.step(); sched.step(); opt.zero_grad(); step += 1
         print(f"epoch {ep + 1}/{a.epochs} last-batch loss {loss.item():.4f}")
     model.save_pretrained(a.out); tok.save_pretrained(a.out)
     print(f"saved -> {a.out}  (set DENSE_MODEL={a.out} DENSE_POOLING={a.pooling})")

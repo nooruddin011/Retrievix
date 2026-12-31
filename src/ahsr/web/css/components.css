@@ -18,7 +18,7 @@
 .status-wrap { position: relative; }
 .status-btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--rule); color: var(--ink-2); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .status-text { white-space: nowrap; }
-@media (max-width: 520px) { .status-text { display: none; } .status-btn { padding: 0 12px; } }
+@media (max-width: 520px) { .status-text { display: none; } .status-btn { padding: 0 12px; } .status-wrap .status-panel { position: fixed; inset: 66px 14px auto; width: auto; } }
 .status-btn:hover { border-color: var(--rule-strong); color: var(--ink); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; display: inline-block; }
 .dot.ok { background: var(--ok); } .dot.warn { background: var(--exact); } .dot.bad { background: var(--bad); }

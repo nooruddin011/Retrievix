@@ -16,6 +16,8 @@ import torch
 import torch.nn.functional as F
 from transformers import AutoModelForMaskedLM, AutoTokenizer
 
+from ahsr.config import get_settings
+from ahsr.models.runtime import cpu_threads
 from ahsr.models.sparse import splade_activations
 
 
@@ -26,18 +28,22 @@ def flops(w: torch.Tensor) -> torch.Tensor:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
-    ap.add_argument("--base", default="naver/splade-cocondenser-ensembledistil")
+    ap.add_argument("--base", default="rasyosef/splade-mini")
     ap.add_argument("--out", default="models/sparse")
     ap.add_argument("--epochs", type=int, default=3)
-    ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--lr", type=float, default=2e-5)
     ap.add_argument("--lambda-q", type=float, default=3e-4)
     ap.add_argument("--lambda-d", type=float, default=1e-4)
+    ap.add_argument("--max-steps", type=int, default=0, help="stop early; 0 = all epochs")
     a = ap.parse_args()
+    s = get_settings()
+    torch.set_num_threads(cpu_threads(s.torch_threads))
+    cache = s.model_cache_dir or None
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    tok, model = AutoTokenizer.from_pretrained(a.base), AutoModelForMaskedLM.from_pretrained(a.base).to(dev)
-    rows = [json.loads(x) for x in open(a.data) if x.strip()]
+    tok, model = AutoTokenizer.from_pretrained(a.base, cache_dir=cache), AutoModelForMaskedLM.from_pretrained(a.base, cache_dir=cache).to(dev)
+    rows = [json.loads(x) for x in open(a.data, encoding="utf-8") if x.strip()]
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr)
     total = a.epochs * ((len(rows) + a.batch - 1) // a.batch)
     step = 0
@@ -51,7 +57,7 @@ def main():
         random.shuffle(rows)
         for i in range(0, len(rows), a.batch):
             batch = rows[i:i + a.batch]
-            if len(batch) < 2:
+            if len(batch) < 2 or a.max_steps and step >= a.max_steps:
                 continue
             q, d = enc([r["query"] for r in batch], 64), enc([r["positive"] for r in batch], 256)
             ce = F.cross_entropy(q @ d.T, torch.arange(len(batch), device=dev))

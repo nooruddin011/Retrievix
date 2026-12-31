@@ -35,7 +35,7 @@ def load_dotenv(path: str | os.PathLike | None = None, override: bool = False) -
             end = rest.find(rest[0], 1)
             value = rest[1:end] if end != -1 else rest[1:]
         else:
-            value = rest.split(" #", 1)[0].rstrip()
+            value = "" if rest.startswith("#") else rest.split(" #", 1)[0].rstrip()   # "KEY=   # note" is empty
         if override or key not in os.environ:
             os.environ[key] = value
             loaded += 1
@@ -83,8 +83,14 @@ def _bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _list(name: str) -> list[str]:
-    return [x.strip() for x in os.getenv(name, "").split(",") if x.strip()]
+def _list(name: str, default: str = "", allowed: set[str] | None = None) -> list[str]:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        raw = default
+    items = [x.strip() for x in raw.split(",") if x.strip()]
+    if allowed and (bad := [x for x in items if x not in allowed]):
+        raise ConfigError(f"{name} may only contain {', '.join(sorted(allowed))}; got {bad[0]!r}")
+    return items
 
 
 def _f(fn, *args, **kw):
@@ -103,8 +109,13 @@ class Settings:
     dense_model: str = _f(_str, "DENSE_MODEL", "BAAI/bge-small-en-v1.5")
     dense_pooling: str = _f(_str, "DENSE_POOLING", "cls")
     dense_query_prefix: str = _f(_str, "DENSE_QUERY_PREFIX", "Represent this sentence for searching relevant passages: ")
-    sparse_model: str = _f(_str, "SPARSE_MODEL", "naver/splade-cocondenser-ensembledistil")
+    sparse_model: str = _f(_str, "SPARSE_MODEL", "rasyosef/splade-mini")
     sparse_max_terms: int = _f(_int, "SPARSE_MAX_TERMS", 256, 1, 4096)
+    dense_max_tokens: int = _f(_int, "DENSE_MAX_TOKENS", 512, 16, 8192)
+    sparse_max_tokens: int = _f(_int, "SPARSE_MAX_TOKENS", 384, 16, 8192)
+    encode_batch_size: int = _f(_int, "ENCODE_BATCH_SIZE", 4, 1, 256)
+    torch_threads: int = _f(_int, "TORCH_THREADS", 0, 0, 256)
+    model_cache_dir: str = _f(_str, "MODEL_CACHE_DIR", "models/hf-cache")
     router_model: str = _f(_str, "ROUTER_MODEL")
     embed_cache_size: int = _f(_int, "EMBED_CACHE_SIZE", 512, 0, 100_000)
     # retrieval
@@ -112,9 +123,13 @@ class Settings:
     candidate_pool: int = _f(_int, "CANDIDATE_POOL", 20, 1, 500)
     rrf_k: int = _f(_int, "RRF_K", 60, 1, 1000)
     # agent
-    anthropic_api_key: str = _f(_str, "ANTHROPIC_API_KEY")
-    llm_model: str = _f(_str, "LLM_MODEL", "claude-sonnet-5-5")
-    llm_timeout_s: float = _f(_float, "LLM_TIMEOUT_S", 45.0, 1.0)
+    llm_providers: list = _f(_list, "LLM_PROVIDERS", "groq,gemini", {"groq", "gemini"})
+    groq_api_key: str = _f(_str, "GROQ_API_KEY")
+    groq_models: list = _f(_list, "GROQ_MODELS", "openai/gpt-oss-20b,openai/gpt-oss-120b")
+    gemini_api_key: str = _f(_str, "GEMINI_API_KEY")
+    gemini_models: list = _f(_list, "GEMINI_MODELS", "gemini-3.5-flash-lite")
+    llm_grading: bool = _f(_bool, "LLM_GRADING", False)
+    llm_timeout_s: float = _f(_float, "LLM_TIMEOUT_S", 30.0, 1.0)
     max_rewrites: int = _f(_int, "MAX_REWRITES", 2, 0, 10)
     max_sub_queries: int = _f(_int, "MAX_SUB_QUERIES", 4, 1, 10)
     # tools
@@ -122,7 +137,7 @@ class Settings:
     github_token: str = _f(_str, "GITHUB_TOKEN")
     code_root: str = _f(_str, "CODE_ROOT")
     # service
-    app_name: str = _f(_str, "APP_NAME", "Hybrid Search")
+    app_name: str = _f(_str, "APP_NAME", "Retrievix")
     docs_dir: str = _f(_str, "DOCS_DIR", "data/docs")
     eval_file: str = _f(_str, "EVAL_FILE", "data/eval/queries.jsonl")
     auto_ingest: bool = _f(_bool, "AUTO_INGEST", True)
@@ -135,8 +150,18 @@ class Settings:
     trust_proxy: bool = _f(_bool, "TRUST_PROXY", False)
     max_query_chars: int = _f(_int, "MAX_QUERY_CHARS", 2000, 16, 20_000)
     max_doc_bytes: int = _f(_int, "MAX_DOC_BYTES", 512 * 1024, 1024, 50 * 1024 * 1024)
+    max_upload_bytes: int = _f(_int, "MAX_UPLOAD_BYTES", 20 * 1024 * 1024, 1024, 200 * 1024 * 1024)
     max_documents: int = _f(_int, "MAX_DOCUMENTS", 500, 1, 100_000)
     log_level: str = _f(_str, "LOG_LEVEL", "INFO")
+
+    @property
+    def index_signature(self) -> str:
+        """Identifies the models that vectors were built with. Vectors from different models don't mix."""
+        parts = [self.encoder_backend]
+        if self.encoder_backend != "hash":
+            parts += [self.dense_model, self.dense_pooling, str(self.dense_max_tokens),
+                      self.sparse_model, str(self.sparse_max_terms), str(self.sparse_max_tokens)]
+        return "|".join(parts)
 
     @property
     def demo_mode(self) -> bool:
