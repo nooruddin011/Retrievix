@@ -1,7 +1,7 @@
 // Tiny DOM toolkit. Elements are built with createElement/createTextNode only, never innerHTML,
 // so untrusted text (documents, model output) can never become markup.
 const SVG_NS = "http://www.w3.org/2000/svg";
-const SVG_TAGS = new Set(["svg", "path", "circle", "rect", "g", "line", "polyline", "text"]);
+const SVG_TAGS = new Set(["svg", "path", "circle", "rect", "g", "line", "polyline", "text", "title"]);
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -67,6 +67,8 @@ const ICONS = {
   download: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M5 19.5h14"/>',
   thumbUp: '<path d="M7.5 11l4-7.5c1.5 0 2.4 1 2.2 2.5L13.2 9.5h4.9a1.8 1.8 0 0 1 1.8 2.2l-1.3 6.4a2 2 0 0 1-2 1.6H7.5z"/><path d="M7.5 11H4.2v8.7h3.3"/>',
   thumbDown: '<path d="M16.5 13l-4 7.5c-1.5 0-2.4-1-2.2-2.5l.5-3.5H5.9a1.8 1.8 0 0 1-1.8-2.2l1.3-6.4a2 2 0 0 1 2-1.6h9.1z"/><path d="M16.5 13h3.3V4.3h-3.3"/>',
+  pin: '<path d="M9 4h6l-.8 6.2 3.3 3.3H6.5l3.3-3.3z"/><path d="M12 13.5V20"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
 

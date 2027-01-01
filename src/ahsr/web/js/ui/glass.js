@@ -33,7 +33,7 @@ export function refract(el, { radius = 30, band = 20, strength = 46 } = {}) {
   const id = `glass-lens-${++lenses}`;
   const image = svg("feImage", { x: 0, y: 0, preserveAspectRatio: "none", result: "lens" });
   const filter = svg("filter", { id, x: 0, y: 0, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" });
-  filter.append(image, svg("feGaussianBlur", { in: "SourceGraphic", stdDeviation: 5, result: "soft" }),
+  filter.append(image, svg("feGaussianBlur", { in: "SourceGraphic", stdDeviation: 11, result: "soft" }),
     svg("feDisplacementMap", { in: "soft", in2: "lens", scale: strength, xChannelSelector: "R", yChannelSelector: "G", result: "bent" }),
     svg("feColorMatrix", { in: "bent", type: "saturate", values: 1.6 }));
   const host = svg("svg", { width: 0, height: 0, class: "lens-defs", "aria-hidden": "true" });

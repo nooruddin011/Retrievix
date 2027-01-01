@@ -46,7 +46,8 @@ class HybridRetriever:
     def __init__(self, store: "HybridStore", dense, sparse, router, settings: Settings):
         self.store, self.dense, self.sparse, self.router, self.s = store, dense, sparse, router, settings
 
-    def search(self, query: str, top_k: int | None = None, mode: str = "hybrid") -> RetrievalResult:
+    def search(self, query: str, top_k: int | None = None, mode: str = "hybrid",
+               sources: list[str] | None = None) -> RetrievalResult:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         if not query or not query.strip():
@@ -59,14 +60,14 @@ class HybridRetriever:
         qs = self.sparse.encode([query], is_query=True)[0] if mode != "dense" else None
 
         if mode == "dense":
-            return RetrievalResult(self.store.dense_search(qd, k), route, mode, routed)
+            return RetrievalResult(self.store.dense_search(qd, k, sources), route, mode, routed)
         if mode == "sparse":
-            return RetrievalResult(self.store.sparse_search(qs, k), route, mode, routed)
+            return RetrievalResult(self.store.sparse_search(qs, k, sources), route, mode, routed)
         if mode == "hybrid_server":
-            return RetrievalResult(self.store.fusion_search(qd, qs, k, pool), route, mode, routed)
+            return RetrievalResult(self.store.fusion_search(qd, qs, k, pool, sources), route, mode, routed)
 
-        dense_hits = self.store.dense_search(qd, pool)
-        sparse_hits = self.store.sparse_search(qs, pool)
+        dense_hits = self.store.dense_search(qd, pool, sources)
+        sparse_hits = self.store.sparse_search(qs, pool, sources)
         hits = rrf_fuse([dense_hits, sparse_hits], [route.dense_weight, route.sparse_weight],
                         k=self.s.rrf_k, top_n=k, labels=["dense", "sparse"])
         return RetrievalResult(hits, route, mode, routed)

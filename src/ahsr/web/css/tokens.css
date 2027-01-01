@@ -9,16 +9,22 @@
   --font-read: var(--font-ui);
   --font-mono: "DejaVu Sans Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --paper: #F1EADE;  --solid: #FBF8F2;  --surface: rgb(255 255 255 / .62);  --sunken: rgb(92 70 38 / .08);
+  --paper: #F4EEE4;  --solid: #FBF8F2;  --surface: rgb(255 255 255 / .62);  --sunken: rgb(92 70 38 / .08);
   --ink: #1C1916;    --ink-2: #443D34;    --ink-3: #5E5548;
   --rule: rgb(82 62 34 / .13);   --rule-strong: rgb(82 62 34 / .28);
 
-  --glow-a: rgb(255 255 255 / .95);  --glow-b: rgb(222 198 160 / .55);  --glow-c: rgb(240 222 200 / .75);
+  /* accent: the logo's cobalt and amber by default, or the pair chosen in Settings (end of this file) */
+  --accent: #2F5FD0;  --accent-2: #D08A26;  --on-accent: #FFFFFF;
+  --accent-ink: color-mix(in srgb, var(--accent) 84%, #000);  --accent-viz: var(--accent);
+  --accent-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, #fff), color-mix(in srgb, var(--accent) 94%, #000));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --aura-1: color-mix(in srgb, var(--accent) 22%, transparent);  --aura-2: color-mix(in srgb, var(--accent-2) 30%, transparent);  --aura-3: color-mix(in srgb, var(--accent) 12%, transparent);
+  --aura-follow: color-mix(in srgb, var(--accent-2) 13%, transparent);  --sheen: rgb(255 255 255 / .55);  --rim: color-mix(in srgb, var(--accent) 70%, #fff);
   --glass: linear-gradient(165deg, rgb(255 255 255 / .74), rgb(255 255 255 / .44));
   --glass-bar: linear-gradient(rgb(255 255 255 / .60), rgb(255 253 249 / .40));
-  --glass-dock: rgb(255 253 249 / .94);  --glass-thick: rgb(253 250 245 / .84);  --glass-control: rgb(255 255 255 / .60);  --glass-hover: rgb(255 255 255 / .94);
+  --glass-dock: rgb(253 250 245 / .74);  --glass-thick: rgb(253 250 245 / .84);  --glass-control: rgb(255 255 255 / .60);  --glass-hover: rgb(255 255 255 / .94);
   --glass-field: rgb(255 255 255 / .60);  --glass-edge: rgb(255 255 255 / .85);  --pill: rgb(255 255 255 / .92);
-  --bubble: linear-gradient(165deg, rgb(226 207 176 / .85), rgb(218 196 160 / .70));  --focus: rgb(122 92 50 / .55);
+  --focus: color-mix(in srgb, var(--accent) 62%, transparent);
   --shine: inset 0 1px 0 rgb(255 255 255), inset 0 -1px 1px rgb(255 255 255 / .60), inset 0 0 18px rgb(255 255 255 / .30), 0 0 0 .5px rgb(82 62 34 / .15);
 
   --meaning: #2F5FD0;  --meaning-ink: #234FB2;  --meaning-soft: #DCE5F7;
@@ -27,6 +33,7 @@
   --ok: #19583B;   --ok-soft: #D9EBDD;
   --bad: #962B1D;  --bad-fill: #AE3727;  --bad-soft: #F5DBD3;
 
+  --spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1);
   --radius: 14px;  --radius-lg: 24px;  --radius-sm: 12px;
   --shadow: 0 1px 0 rgb(24 33 44 / .04), 0 18px 40px -22px rgb(82 62 34 / .36);
   --shadow-pop: 0 2px 6px rgb(24 33 44 / .08), 0 24px 48px -16px rgb(24 33 44 / .32);
@@ -40,12 +47,15 @@
     --paper: #0A0A0B;  --solid: #19191B;  --surface: rgb(255 255 255 / .06);  --sunken: rgb(255 255 255 / .07);
     --ink: #F5F2EC;    --ink-2: #D0CBC2;    --ink-3: #B8B2A8;
     --rule: rgb(255 255 255 / .09);   --rule-strong: rgb(255 255 255 / .22);
-    --glow-a: rgb(255 255 255 / .045);  --glow-b: rgb(214 186 142 / .07);  --glow-c: rgb(255 255 255 / .03);
+    --accent-ink: color-mix(in srgb, var(--accent) 46%, #fff);  --accent-viz: color-mix(in srgb, var(--accent) 72%, #fff);
+    --accent-soft: color-mix(in srgb, var(--accent) 30%, transparent);
+    --aura-1: color-mix(in srgb, var(--accent) 30%, transparent);  --aura-2: color-mix(in srgb, var(--accent-2) 17%, transparent);  --aura-3: color-mix(in srgb, var(--accent) 14%, transparent);
+    --aura-follow: color-mix(in srgb, var(--accent) 15%, transparent);  --sheen: rgb(255 255 255 / .07);  --rim: color-mix(in srgb, var(--accent) 45%, #fff);
     --glass: linear-gradient(165deg, rgb(255 255 255 / .075), rgb(255 255 255 / .035));
     --glass-bar: linear-gradient(rgb(44 44 47 / .62), rgb(26 26 28 / .55));
-    --glass-dock: rgb(32 32 34 / .95);  --glass-thick: rgb(28 28 30 / .86);  --glass-control: rgb(255 255 255 / .07);  --glass-hover: rgb(255 255 255 / .14);
+    --glass-dock: rgb(26 26 29 / .74);  --glass-thick: rgb(28 28 30 / .86);  --glass-control: rgb(255 255 255 / .07);  --glass-hover: rgb(255 255 255 / .14);
     --glass-field: rgb(255 255 255 / .05);  --glass-edge: rgb(255 255 255 / .10);  --pill: rgb(255 255 255 / .13);
-    --bubble: rgb(226 207 176 / .16);  --focus: rgb(226 207 176 / .60);
+    --focus: color-mix(in srgb, var(--accent) 60%, #fff);
     --shine: inset 0 1px 0 rgb(255 255 255 / .11), inset 0 0 20px rgb(255 255 255 / .015), 0 0 0 .5px rgb(0 0 0 / .6);
     --meaning: #5B8DEF;  --meaning-ink: #A9C4FF;  --meaning-soft: #1D2A45;
     --exact: #C98500;    --exact-ink: #F0C069;    --exact-soft: #34280F;
@@ -61,12 +71,15 @@
   --paper: #0A0A0B;  --solid: #19191B;  --surface: rgb(255 255 255 / .06);  --sunken: rgb(255 255 255 / .07);
   --ink: #F5F2EC;    --ink-2: #D0CBC2;    --ink-3: #B8B2A8;
   --rule: rgb(255 255 255 / .09);   --rule-strong: rgb(255 255 255 / .22);
-  --glow-a: rgb(255 255 255 / .045);  --glow-b: rgb(214 186 142 / .07);  --glow-c: rgb(255 255 255 / .03);
+  --accent-ink: color-mix(in srgb, var(--accent) 46%, #fff);  --accent-viz: color-mix(in srgb, var(--accent) 72%, #fff);
+  --accent-soft: color-mix(in srgb, var(--accent) 30%, transparent);
+  --aura-1: color-mix(in srgb, var(--accent) 30%, transparent);  --aura-2: color-mix(in srgb, var(--accent-2) 17%, transparent);  --aura-3: color-mix(in srgb, var(--accent) 14%, transparent);
+  --aura-follow: color-mix(in srgb, var(--accent) 15%, transparent);  --sheen: rgb(255 255 255 / .07);  --rim: color-mix(in srgb, var(--accent) 45%, #fff);
   --glass: linear-gradient(165deg, rgb(255 255 255 / .075), rgb(255 255 255 / .035));
   --glass-bar: linear-gradient(rgb(44 44 47 / .62), rgb(26 26 28 / .55));
-  --glass-dock: rgb(32 32 34 / .95);  --glass-thick: rgb(28 28 30 / .86);  --glass-control: rgb(255 255 255 / .07);  --glass-hover: rgb(255 255 255 / .14);
+  --glass-dock: rgb(26 26 29 / .74);  --glass-thick: rgb(28 28 30 / .86);  --glass-control: rgb(255 255 255 / .07);  --glass-hover: rgb(255 255 255 / .14);
   --glass-field: rgb(255 255 255 / .05);  --glass-edge: rgb(255 255 255 / .10);  --pill: rgb(255 255 255 / .13);
-  --bubble: rgb(226 207 176 / .16);  --focus: rgb(226 207 176 / .60);
+  --focus: color-mix(in srgb, var(--accent) 60%, #fff);
   --shine: inset 0 1px 0 rgb(255 255 255 / .11), inset 0 0 20px rgb(255 255 255 / .015), 0 0 0 .5px rgb(0 0 0 / .6);
   --meaning: #5B8DEF;  --meaning-ink: #A9C4FF;  --meaning-soft: #1D2A45;
   --exact: #C98500;    --exact-ink: #F0C069;    --exact-soft: #34280F;
@@ -77,3 +90,21 @@
   --shadow-pop: 0 2px 6px rgb(0 0 0 / .4), 0 24px 48px -16px rgb(0 0 0 / .7);
   color-scheme: dark;
 }
+
+/* Accent pairs. Only the accent and its companion change; the two engine colours always mean the same thing. */
+[data-accent="retrievix"] { --accent: #2F5FD0; --accent-2: #D08A26; }
+[data-accent="ocean"] { --accent: #0E7490; --accent-2: #3FA08C; }
+[data-accent="forest"] { --accent: #2C7449; --accent-2: #B8902C; }
+[data-accent="plum"] { --accent: #7447B5; --accent-2: #D07A58; }
+[data-accent="clay"] { --accent: #AD4729; --accent-2: #D29A35; }
+[data-accent="graphite"] { --accent: #4A4A52; --accent-2: #98928A; }
+
+:root[data-text="small"] { font-size: 93.75%; }
+:root[data-text="large"] { font-size: 112.5%; }
+
+/* Written by js/ui/motion.js for elements near the pointer. Not inherited, so moving the light restyles one element, not its whole content. */
+@property --mx { syntax: "<length>"; inherits: false; initial-value: -999px; }
+@property --my { syntax: "<length>"; inherits: false; initial-value: -999px; }
+@property --lit { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --rx { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --ry { syntax: "<angle>"; inherits: false; initial-value: 0deg; }

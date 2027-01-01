@@ -20,6 +20,21 @@ export function niceMax(max) {
   for (let p = 1; ; p *= 10) for (const m of [1, 2, 5]) if (m * p * 4 >= max) return { step: m * p, max: Math.max(1, Math.ceil(max / (m * p))) * m * p };
 }
 
+/** A share as a ring, for a tile that already says the number. */
+export function ring(share, size = 56) {
+  const r = 24, c = 2 * Math.PI * r;
+  const arc = h("circle", { class: "ring-arc", cx: 28, cy: 28, r, "stroke-dasharray": `${Math.max(0, Math.min(1, share)) * c} ${c}`, transform: "rotate(-90 28 28)" });
+  arc.style.setProperty("--len", c);
+  return h("svg", { class: "ring", viewBox: "0 0 56 56", width: size, height: size, "aria-hidden": "true" }, h("circle", { class: "ring-track", cx: 28, cy: 28, r }), share > 0 ? arc : null);
+}
+
+/** Seven small columns beside a figure. The exact numbers are on Insights. */
+export function spark(data) {
+  const max = Math.max(...data.map((d) => d.n), 1);
+  return h("svg", { class: "spark", viewBox: `0 0 ${data.length * 10 - 4} 36`, width: data.length * 10 - 4, height: 36, "aria-hidden": "true" },
+    data.map((d, i) => { const hgt = d.n ? Math.max(4, (d.n / max) * 34) : 2; return h("rect", { class: d.n ? "on" : "", x: i * 10, y: 36 - hgt, width: 6, height: hgt, rx: d.n ? 2 : 1 }); }));
+}
+
 const label = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 export function dayChart(data, unit = "question") {
@@ -36,7 +51,7 @@ export function dayChart(data, unit = "question") {
     const x = L + band * i + (band - bar) / 2, top = y(d.n), base = y(0), r = Math.min(4, bar / 2, base - top);
     return h("g", { class: "col-hit", tabindex: d.n ? 0 : null, role: "img", "aria-label": `${label(d.t)}: ${plural(d.n, unit)}`, onmouseenter: () => show(d, i), onmouseleave: hide, onfocus: () => show(d, i), onblur: hide },
       h("rect", { x: L + band * i, y: TOP, width: band, height: H - TOP - B, fill: "transparent" }),
-      d.n ? h("path", { class: "col-bar", d: `M${x} ${base}V${top + r}Q${x} ${top} ${x + r} ${top}H${x + bar - r}Q${x + bar} ${top} ${x + bar} ${top + r}V${base}Z` }) : null);
+      d.n ? h("path", { class: "col-bar", style: { "--i": Math.min(i, 30) }, d: `M${x} ${base}V${top + r}Q${x} ${top} ${x + r} ${top}H${x + bar - r}Q${x + bar} ${top} ${x + bar} ${top + r}V${base}Z` }) : null);
   });
   return h("div", { class: "chart" }, h("div", { class: "chart-plot" }, h("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${unit}s per day` }, grid, ticks, cols), tip),
     h("details", { class: "as-table" }, h("summary", {}, "Show as table"), h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Day"), h("th", {}, "Questions"))),

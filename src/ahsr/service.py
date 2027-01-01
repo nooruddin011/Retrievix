@@ -49,6 +49,8 @@ class SearchService:
         self._index_lock = threading.Lock()
         self._eval_lock = threading.Lock()
         self._map_lock = threading.Lock()
+        self._warm_lock = threading.Lock()
+        self.warm = False
         self._map: KnowledgeMap | None = None
         self.history = HistoryStore(self.s.history_path, self.s.max_conversations) if self.s.history_path else None
         self._suggestions: tuple[tuple, list[dict]] | None = None
@@ -97,6 +99,23 @@ class SearchService:
             info.update(status="degraded", chunks=None, documents=None, error="The vector store is unreachable.")
         return info
 
+    def warm_up(self) -> dict:
+        """Load the search models in the background. The UI calls this when someone opens it, so an idle
+        server stays small and the first question doesn't wait for the models."""
+        if not self.warm and self._warm_lock.acquire(blocking=False):
+            threading.Thread(target=self._load_models, name="warm-up", daemon=True).start()
+        return {"ready": self.warm}
+
+    def _load_models(self) -> None:
+        try:
+            for encoder in (self.c.dense, self.c.sparse):
+                encoder.encode(["warm up"], is_query=True)
+            self.warm = True
+        except Exception:                                # the real question will report it properly
+            log.warning("warm-up failed", exc_info=True)
+        finally:
+            self._warm_lock.release()
+
     def metrics(self) -> str:
         gauges = {"ahsr_uptime_seconds": ("Seconds since the service started.", int(time.time() - self.started_at)),
                   "ahsr_llm_targets_available": ("Hosted models that can be tried right now.",
@@ -120,13 +139,13 @@ class SearchService:
         q = self.clean_text(query)
         return {"query": q, **self._route_dict(self.c.router.route(q))}
 
-    def search(self, query: str, top_k: int = 5, mode: str = "hybrid") -> dict:
+    def search(self, query: str, top_k: int = 5, mode: str = "hybrid", sources: list[str] | None = None) -> dict:
         q = self.clean_text(query)
         if mode not in MODES:
             raise BadRequest(f"mode must be one of {', '.join(MODES)}.", code="invalid_mode")
         t0 = time.perf_counter()
         try:
-            res = self.c.retriever.search(q, top_k=top_k, mode=mode)
+            res = self.c.retriever.search(q, top_k=top_k, mode=mode, sources=sources)
         except ServiceError:
             raise
         except Exception as e:
@@ -141,6 +160,13 @@ class SearchService:
                 "route": self._route_dict(res.route, res.routed), "hits": hits, "took_ms": _ms(t0)}
 
     # -- agent -----------------------------------------------------------------------------------
+    @staticmethod
+    def _inputs(q: str, length: str, sources: list[str] | None, topic: str = "") -> tuple[dict, str]:
+        """What the agent is given, and the key its answer is saved under."""
+        scope = sorted(set(sources or []))
+        key = q if length == "normal" and not scope else "\n".join([q, f"length={length}", *scope])
+        return {"question": q, "topic": topic, "length": length, "sources": scope}, key
+
     def _saved_answer(self, question: str, fresh: bool) -> dict | None:
         saved = None if fresh else self.answers.get(question)
         if saved:
@@ -154,15 +180,16 @@ class SearchService:
         if keep and writer != "offline":                          # quoting is free, and a model may be available next time
             self.answers.put(question, out, generation)
 
-    def ask(self, question: str, fresh: bool = False) -> dict:
+    def ask(self, question: str, fresh: bool = False, length: str = "normal", sources: list[str] | None = None) -> dict:
         q = self.clean_text(question, "question")
         t0, generation = time.perf_counter(), self.answers.generation
-        out = self._saved_answer(q, fresh)
+        inputs, key = self._inputs(q, length, sources)
+        out = self._saved_answer(key, fresh)
         cached = out is not None
         try:
             if not cached:
-                out = self.c.agent.invoke({"question": q})
-                self._answered(q, out, t0, generation)
+                out = self.c.agent.invoke(inputs)
+                self._answered(key, out, t0, generation)
         except Exception as e:
             log.exception("agent failed")
             raise Unavailable("The agent could not complete this question. Try again.") from e
@@ -170,12 +197,14 @@ class SearchService:
                 "sub_queries": out["sub_queries"], "trace": out["trace"], "research": out["research"],
                 "took_ms": _ms(t0), "llm_mode": out["answered_by"], "cached": cached}
 
-    def ask_events(self, question: str, fresh: bool = False, topic: str = "") -> Iterator[dict]:
+    def ask_events(self, question: str, fresh: bool = False, topic: str = "", length: str = "normal",
+                   sources: list[str] | None = None) -> Iterator[dict]:
         """Yield ``{"event", "data"}`` dicts as the graph progresses. Failures become an ``error`` event."""
         q = self.clean_text(question, "question")
         t0, generation = time.perf_counter(), self.answers.generation
         yield {"event": "start", "data": {"question": q, "llm_mode": self.c.llm.mode}}
-        saved = None if topic else self._saved_answer(q, fresh)      # a follow-up means little without its topic
+        inputs, key = self._inputs(q, length, sources, topic)
+        saved = None if topic else self._saved_answer(key, fresh)      # a follow-up means little without its topic
         if saved:
             yield {"event": "decompose", "data": {"sub_queries": saved["sub_queries"], "trace": saved["trace"]}}
             for r in saved["research"]:
@@ -187,7 +216,7 @@ class SearchService:
             return
         plan: dict = {}
         try:
-            for update in self.c.agent.stream({"question": q, "topic": topic}, stream_mode="updates"):
+            for update in self.c.agent.stream(inputs, stream_mode="updates"):
                 for node, payload in update.items():
                     for p in (payload if isinstance(payload, list) else [payload]):
                         if not isinstance(p, dict):
@@ -199,7 +228,7 @@ class SearchService:
                             for r in p["results"]:
                                 yield {"event": "research", "data": summarize_result(r)}
                         elif node == "synthesize":
-                            self._answered(q, {**plan, **{k: p[k] for k in ("answer", "citations", "research", "answered_by")}},
+                            self._answered(key, {**plan, **{k: p[k] for k in ("answer", "citations", "research", "answered_by")}},
                                            t0, generation, keep=not topic)
                             yield {"event": "synthesize", "data": {
                                 "answer": p["answer"], "citations": p["citations"], "research": p["research"],
@@ -218,7 +247,8 @@ class SearchService:
             raise BadRequest("Send a random id of 16 to 64 letters, digits or dashes as X-Client-Id.", code="client_id_required")
         return self.history, owner_of(client_id)
 
-    def chat_events(self, question: str, client_id: str | None, conversation_id: str = "new", fresh: bool = False) -> Iterator[dict]:
+    def chat_events(self, question: str, client_id: str | None, conversation_id: str = "new", fresh: bool = False,
+                    length: str = "normal", sources: list[str] | None = None) -> Iterator[dict]:
         """Like ``ask_events``, but remembers the exchange and understands follow-ups. Checks run before the
         first event, so a bad request still gets a proper status code."""
         q = self.clean_text(question, "question")
@@ -226,16 +256,16 @@ class SearchService:
         topic, cid = "", new_id()
         if conversation_id != "new":
             topic, cid = self._topic(self.conversation(client_id, conversation_id)), conversation_id
-        return self._chat(store, owner, cid, q, topic, fresh)
+        return self._chat(store, owner, cid, q, self.ask_events(q, fresh, topic, length, sources), sorted(set(sources or [])))
 
     @staticmethod
     def _topic(conversation: dict) -> str:
         last = conversation["turns"][-1] if conversation["turns"] else None
         return "; ".join(last["sub_queries"] or [last["question"]])[:300] if last else ""
 
-    def _chat(self, store: HistoryStore, owner: str, cid: str, q: str, topic: str, fresh: bool) -> Iterator[dict]:
+    def _chat(self, store: HistoryStore, owner: str, cid: str, q: str, events: Iterator[dict], sources: list[str]) -> Iterator[dict]:
         subs: list[str] = []
-        for ev in self.ask_events(q, fresh, topic):
+        for ev in events:
             data = ev["data"]
             if ev["event"] == "start":
                 data["conversation_id"] = cid
@@ -244,7 +274,7 @@ class SearchService:
             elif ev["event"] == "synthesize":
                 data["turn_id"] = None
                 try:
-                    data["turn_id"] = store.add_turn(owner, cid, q, {**data, "sub_queries": subs}, data["llm_mode"], data["took_ms"])
+                    data["turn_id"] = store.add_turn(owner, cid, q, {**data, "sub_queries": subs, "sources": sources}, data["llm_mode"], data["took_ms"])
                 except Exception:                        # the answer matters more than its record
                     log.exception("could not save the conversation")
             yield ev
@@ -268,6 +298,12 @@ class SearchService:
         if not store.rename(owner, cid, title):
             raise NotFound("That conversation doesn’t exist any more.", code="conversation_not_found")
         return {"id": cid, "title": title}
+
+    def pin_conversation(self, client_id: str | None, cid: str, pinned: bool) -> dict:
+        store, owner = self._owner(client_id)
+        if not store.pin(owner, cid, pinned):
+            raise NotFound("That conversation doesn’t exist any more.", code="conversation_not_found")
+        return {"id": cid, "pinned": pinned}
 
     def delete_conversations(self, client_id: str | None, cid: str | None = None) -> dict:
         store, owner = self._owner(client_id)

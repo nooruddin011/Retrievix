@@ -125,7 +125,8 @@ def test_metrics_use_route_templates_not_raw_paths(client):
 
 
 def test_ui_files_are_revalidated_and_fonts_cached(client):
-    for path in ("/", "/js/main.js", "/css/glass.css"):
+    assert client.get("/").headers["cache-control"] == "no-store"      # the page names the build, so it is never kept
+    for path in ("/js/main.js", "/css/glass.css"):
         r = client.get(path)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
     assert "max-age" in client.get("/fonts/dmsans.woff").headers["cache-control"]

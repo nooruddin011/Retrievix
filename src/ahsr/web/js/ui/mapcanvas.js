@@ -12,7 +12,7 @@ export function drawMap(canvas, map, { mini = false, view = {}, grow = 1, hover 
   if (!w || !h) return;
   if (canvas.width !== Math.round(w * ratio)) canvas.width = Math.round(w * ratio);
   if (canvas.height !== Math.round(h * ratio)) canvas.height = Math.round(h * ratio);
-  const g = canvas.getContext("2d"), v = mini ? { pad: 22 } : view, ink = css("--ink"), muted = css("--ink-3"), paper = css("--solid"), blue = css("--meaning");
+  const g = canvas.getContext("2d"), v = mini ? { pad: 22 } : view, ink = css("--ink"), paper = css("--solid"), tint = css("--accent-viz"), amber = css("--accent-2");
   g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, w, h);
   const at = map.points.map((p) => project(p.x * grow, p.y * grow, w, h, v)), hits = new Set(spot?.hits.map((x) => x.id));
   const dim = (p) => (focus && p.source !== focus) || (spot && !hits.has(p.id));
@@ -25,18 +25,20 @@ export function drawMap(canvas, map, { mini = false, view = {}, grow = 1, hover 
   }
   if (spot) {
     const [sx, sy] = project(spot.x * grow, spot.y * grow, w, h, v);
-    g.strokeStyle = blue; g.globalAlpha = .75; g.lineWidth = 1.5;
+    g.strokeStyle = amber; g.globalAlpha = .85; g.lineWidth = 1.5;
     map.points.forEach((p, i) => { if (hits.has(p.id)) { g.beginPath(); g.moveTo(sx, sy); g.lineTo(...at[i]); g.stroke(); } });
   }
   map.points.forEach((p, i) => {
-    const big = i === hover || i === selected, r = mini ? 3.5 : big ? 9 : hits.has(p.id) ? 7.5 : 6;
+    const big = i === hover || i === selected;
+    if (!dim(p) && !mini) { g.globalAlpha = .15; g.fillStyle = tint; g.beginPath(); g.arc(...at[i], big ? 20 : 13, 0, 7); g.fill(); }
+    const r = mini ? 3.5 : big ? 9 : hits.has(p.id) ? 7.5 : 6;
     g.globalAlpha = 1; g.fillStyle = paper; g.beginPath(); g.arc(...at[i], r + 2, 0, 7); g.fill();
-    g.globalAlpha = dim(p) && !big ? .25 : 1; g.fillStyle = hits.has(p.id) ? blue : big ? ink : muted; g.beginPath(); g.arc(...at[i], r, 0, 7); g.fill();
+    g.globalAlpha = dim(p) && !big ? .25 : 1; g.fillStyle = tint; g.beginPath(); g.arc(...at[i], r, 0, 7); g.fill();
   });
   if (spot) {
     const [sx, sy] = project(spot.x * grow, spot.y * grow, w, h, v);
-    g.globalAlpha = .18; g.fillStyle = blue; g.beginPath(); g.arc(sx, sy, 20, 0, 7); g.fill();
-    g.globalAlpha = 1; g.fillStyle = paper; g.beginPath(); g.arc(sx, sy, 10, 0, 7); g.fill(); g.fillStyle = blue; g.beginPath(); g.arc(sx, sy, 7, 0, 7); g.fill();
+    g.globalAlpha = .22; g.fillStyle = amber; g.beginPath(); g.arc(sx, sy, 20, 0, 7); g.fill();
+    g.globalAlpha = 1; g.fillStyle = paper; g.beginPath(); g.arc(sx, sy, 10, 0, 7); g.fill(); g.fillStyle = amber; g.beginPath(); g.arc(sx, sy, 7, 0, 7); g.fill();
   }
   if (mini || grow < 1) { g.globalAlpha = 1; return; }
   // document names beside their most central passage; one that would cover another is left to hover

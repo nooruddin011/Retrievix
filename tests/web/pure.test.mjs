@@ -10,7 +10,9 @@ import { niceMax, perDay } from "../../src/ahsr/web/js/ui/charts.js";
 import { project } from "../../src/ahsr/web/js/ui/mapcanvas.js";
 
 import { score } from "../../src/ahsr/web/js/ui/palette.js";
-import { nextTopics, withoutEcho } from "../../src/ahsr/web/js/views/chat.js";
+import { nextTopics, toMarkdown, withoutEcho } from "../../src/ahsr/web/js/views/chat.js";
+import { todo } from "../../src/ahsr/web/js/views/home.js";
+import { remember } from "../../src/ahsr/web/js/state.js";
 
 const types = (nodes) => nodes.map((n) => n.t);
 
@@ -167,4 +169,27 @@ test("chat: suggested topics skip page numbers, doubts and what was just asked",
 test("chat: a single quoted answer doesn't repeat the question as its title", () => {
   assert.equal(withoutEcho("### a\n- text", [{ sub_query: "a" }]), "- text");
   assert.equal(withoutEcho("### a\n- text", [{ sub_query: "a" }, { sub_query: "b" }]), "### a\n- text");
+});
+
+test("home: next steps list what needs attention, and go quiet when nothing does", () => {
+  const doc = (path, over = {}) => ({ path, in_sync: true, error: null, ...over }), ready = { reachable: true, llm_targets: [{}] };
+  const docs = (...documents) => ({ documents, read_only: false, uploads: [] });
+  assert.deepEqual(todo({ docs: docs(doc("mine.pdf")), stats: { gaps: [] }, health: ready }), []);
+  assert.match(todo({ docs: docs(), stats: null, health: ready })[0][0], /library is empty/);
+  assert.match(todo({ docs: docs(doc("auth.md"), doc("billing.md")), stats: null, health: ready })[0][0], /your own documents/);
+  const busy = todo({ docs: docs(doc("a.pdf", { in_sync: false, error: "No text" }), doc("b.md", { in_sync: false })), stats: { gaps: [1, 2] }, health: { reachable: true, llm_targets: [] } });
+  assert.deepEqual(busy.map(([what]) => what), ["1 document can’t be read", "1 document changed since the last index", "2 questions had no good answer", "Get written answers, free"]);
+  assert.doesNotThrow(() => todo({ docs: null, stats: null, health: {} }));
+});
+
+test("recent searches: newest first, no repeats, limited", () => {
+  assert.deepEqual(remember(["b", "A"], "a"), ["a", "b"]);
+  assert.deepEqual(remember(["1", "2", "3"], "4", 3), ["4", "1", "2"]);
+});
+
+test("a downloaded chat keeps every question, answer and source", () => {
+  const turn = (question, citations = []) => ({ question, answer: `Answer to ${question} [1]`, citations, research: [] });
+  const md = toMarkdown({ title: "Billing", turns: [turn("one?", [{ n: 1, source: "billing.md", section: "Plans" }]), turn("two?")] });
+  assert.match(md, /^# Billing\n\n## one\?\n\nAnswer to one\? \[1\]\n\nSources:\n\n1\. billing\.md \(Plans\)\n\n## two\?/);
+  assert.equal(md.match(/Sources:/g).length, 1);
 });

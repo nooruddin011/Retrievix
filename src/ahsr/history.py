@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS turns (
   took_ms INTEGER NOT NULL, rating INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, created);
 """
-PAYLOAD = ("citations", "research", "sub_queries", "cached")
+PAYLOAD = ("citations", "research", "sub_queries", "cached", "sources")
 
 
 def owner_of(client_id: str) -> str:
@@ -52,6 +52,9 @@ class HistoryStore:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(SCHEMA)
+        if "pinned" not in {r["name"] for r in self._db.execute("PRAGMA table_info(conversations)")}:      # made by 0.5.0
+            self._db.execute("ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+            self._db.commit()
 
     def close(self) -> None:
         with self._lock:
@@ -67,12 +70,12 @@ class HistoryStore:
 
     # -- conversations ---------------------------------------------------------------------------
     def list(self, owner: str) -> list[dict]:
-        return self._all("SELECT c.id, c.title, c.created, c.updated, COUNT(t.id) AS turns FROM conversations c "
+        return self._all("SELECT c.id, c.title, c.created, c.updated, c.pinned, COUNT(t.id) AS turns FROM conversations c "
                          "LEFT JOIN turns t ON t.conversation_id = c.id WHERE c.owner = ? "
-                         "GROUP BY c.id ORDER BY c.updated DESC", owner)
+                         "GROUP BY c.id ORDER BY c.pinned DESC, c.updated DESC", owner)
 
     def get(self, owner: str, cid: str) -> dict | None:
-        rows = self._all("SELECT id, title, created, updated FROM conversations WHERE id = ? AND owner = ?", cid, owner)
+        rows = self._all("SELECT id, title, created, updated, pinned FROM conversations WHERE id = ? AND owner = ?", cid, owner)
         return {**rows[0], "turns": self._turns("t.conversation_id = ?", owner, cid)} if rows else None
 
     def _turns(self, where: str, owner: str, *args) -> list[dict]:
@@ -87,7 +90,7 @@ class HistoryStore:
         found = any(r["status"] in ("docs", "tools") for r in answer["research"])
         payload = json.dumps({k: answer.get(k) for k in PAYLOAD}, default=str)
         with self._lock, self._db:
-            self._db.execute("INSERT OR IGNORE INTO conversations VALUES (?, ?, ?, ?, ?)",
+            self._db.execute("INSERT OR IGNORE INTO conversations (id, owner, title, created, updated) VALUES (?, ?, ?, ?, ?)",
                              (cid, owner, title_of(question), now, now))
             if not self._db.execute("UPDATE conversations SET updated = ? WHERE id = ? AND owner = ?",
                                     (now, cid, owner)).rowcount:
@@ -95,11 +98,14 @@ class HistoryStore:
             self._db.execute("INSERT INTO turns VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
                              (tid, cid, question, answer["answer"], payload, writer, found, took_ms, now))
             self._db.execute("DELETE FROM conversations WHERE owner = ? AND id NOT IN (SELECT id FROM conversations "
-                             "WHERE owner = ? ORDER BY updated DESC LIMIT ?)", (owner, owner, self.max_conversations))
+                             "WHERE owner = ? ORDER BY pinned DESC, updated DESC LIMIT ?)", (owner, owner, self.max_conversations))
         return tid
 
     def rename(self, owner: str, cid: str, title: str) -> bool:
         return self._write("UPDATE conversations SET title = ? WHERE id = ? AND owner = ?", title, cid, owner) > 0
+
+    def pin(self, owner: str, cid: str, pinned: bool) -> bool:
+        return self._write("UPDATE conversations SET pinned = ? WHERE id = ? AND owner = ?", int(pinned), cid, owner) > 0
 
     def delete(self, owner: str, cid: str | None = None) -> int:
         if cid is None:
@@ -127,4 +133,5 @@ class HistoryStore:
                 "median_ms": int(statistics.median(took)) if took else None,
                 "asked_at": [round(t["created"]) for t in turns],            # grouped by local day in the browser
                 "writers": dict(Counter(t["writer"] for t in turns)),
-                "sources": [{"source": s, "count": n} for s, n in sources.most_common(8)], "gaps": gaps[:20]}
+                "sources": [{"source": s, "count": n} for s, n in sources.most_common(8)],
+                "cited": sorted(sources), "gaps": gaps[:20]}

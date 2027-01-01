@@ -130,6 +130,11 @@ class HybridStore:
         return [Hit(id=str(p.id), score=float(p.score), text=p.payload.get("text", ""),
                     payload=p.payload, origin=origin) for p in points]
 
+    @staticmethod
+    def _only(sources: list[str] | None) -> qm.Filter | None:
+        """Limit a search to some documents. None searches everything."""
+        return qm.Filter(must=[qm.FieldCondition(key="source", match=qm.MatchAny(any=list(sources)))]) if sources else None
+
     def _query(self, **kw):
         try:
             return self.client.query_points(self.name, with_payload=True, **kw)
@@ -138,20 +143,20 @@ class HybridStore:
                 return None
             raise
 
-    def dense_search(self, vec: np.ndarray, limit: int) -> list[Hit]:
-        r = self._query(query=vec.tolist(), using=DENSE, limit=limit)
+    def dense_search(self, vec: np.ndarray, limit: int, sources: list[str] | None = None) -> list[Hit]:
+        r = self._query(query=vec.tolist(), using=DENSE, limit=limit, query_filter=self._only(sources))
         return self._hits(r.points, "dense") if r else []
 
-    def sparse_search(self, sv: SparseVec, limit: int) -> list[Hit]:
+    def sparse_search(self, sv: SparseVec, limit: int, sources: list[str] | None = None) -> list[Hit]:
         if not sv.indices:
             return []
-        r = self._query(query=_qsparse(sv), using=SPARSE, limit=limit)
+        r = self._query(query=_qsparse(sv), using=SPARSE, limit=limit, query_filter=self._only(sources))
         return self._hits(r.points, "sparse") if r else []
 
-    def fusion_search(self, vec: np.ndarray, sv: SparseVec, limit: int, pool: int) -> list[Hit]:
+    def fusion_search(self, vec: np.ndarray, sv: SparseVec, limit: int, pool: int, sources: list[str] | None = None) -> list[Hit]:
         """Server-side RRF (unweighted) via Qdrant's Query API prefetch."""
         r = self._query(
-            prefetch=[qm.Prefetch(query=vec.tolist(), using=DENSE, limit=pool),
-                      qm.Prefetch(query=_qsparse(sv), using=SPARSE, limit=pool)],
+            prefetch=[qm.Prefetch(query=vec.tolist(), using=DENSE, limit=pool, filter=self._only(sources)),
+                      qm.Prefetch(query=_qsparse(sv), using=SPARSE, limit=pool, filter=self._only(sources))],
             query=qm.FusionQuery(fusion=qm.Fusion.RRF), limit=limit)
         return self._hits(r.points, "hybrid") if r else []

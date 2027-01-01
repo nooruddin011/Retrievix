@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0 (2027-01-02)
+
+**Added**
+- Home is now a dashboard: an interactive picture of your passages, key figures, suggested next steps, recent chats and
+  recently changed documents.
+- Chat: limit a question to chosen documents, stop an answer, edit a question, pin a chat, and download it as Markdown.
+- Settings: six accent colours, movement, text size, start page, answer length, search steps, suggestions and send key.
+- Library: find, sort and "Ask about this". Files can be dropped on any screen.
+- Glass lights up near the cursor and pages animate in. The system's reduced-motion setting turns this off.
+- API: `sources` on `/search` and `/ask`, `length` on `/ask`, `pinned` on `PATCH /conversations/{id}`, and `POST /warmup`.
+
+**Changed**
+- Empty and failed screens say what to do next. Dropdowns match the rest of the interface, and navigation is text only.
+- The search models start loading when the page opens, and a slow first answer explains why. Models already on disk are
+  used without contacting Hugging Face.
+
+**Fixed**
+- After an update, a browser could run old and new interface files together, leaving blank buttons and screens that would
+  not load. Every version now has its own file addresses, and an open page offers to reload when the app is updated.
+- Blue buttons turned grey, or blank in the dark theme, when pointed at.
+
 ## 0.5.0 (2027-01-01)
 
 **Added**

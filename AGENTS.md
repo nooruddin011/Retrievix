@@ -75,6 +75,16 @@ node --test tests/web/pure.test.mjs
   Questions that depend on an earlier turn must not be written to, or read from, the answer cache.
 - [x] Knowledge map (`knowledge_map.py`), built from vectors already in the index, with no extra model
 
+## Approved additions, 0.6.0 (2027-01-02)
+
+- [x] Interface files are served from `/assets/<build>/`. Use relative imports only, and never add `?v=` or a fixed `/assets` path,
+  or a browser can mix versions again.
+- [x] Accent pairs in `css/tokens.css` change `--accent` and `--accent-2` only. Meaning and Exact keep their own colours.
+- [x] Movement lives in `js/ui/motion.js`. Work only while the pointer moves, respect `motion()`, and re-measure the frame
+  rate after adding an effect: repainting large panels every frame halved it.
+- [x] `sources` and `length` change an answer, so they are part of the saved-answer key.
+- [x] No dead ends: an empty or failed screen uses `guide()` or `problem()` to say what to do next.
+
 Still open: live Groq/Gemini check once the user adds keys to `.env`; evaluation on the user's own documents.
 
 Left out on purpose: React frontend, landing page, multi-user workspaces.

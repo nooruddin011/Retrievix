@@ -1,6 +1,8 @@
 import { api, ApiError } from "../api.js";
 import { fmtMs, h, icon, mount, plural } from "../dom.js";
-import { emptyState, errorBlock, notice, skeleton } from "../ui/feedback.js";
+import { guide, notice, problem, skeleton } from "../ui/feedback.js";
+import { reveal } from "../ui/motion.js";
+import { createSelect } from "../ui/popover.js";
 
 const MODES = [["dense", "Meaning only", "m"], ["sparse", "Exact only", "e"], ["hybrid_flat", "Fused, equal weights", "f"], ["hybrid", "Fused, routed", "r"]];
 const TYPES = [["identifier", "Exact identifiers"], ["concept", "Plain language"], ["multi", "Multi-part"], ["overall", "Overall"]];
@@ -11,8 +13,7 @@ export function EvaluateView(ctx) {
   let running = false, onlyMisses = false;
   const body = h("div", { class: "eval-body" });
   const runBtn = h("button", { type: "button", class: "btn primary", onclick: run });
-  const kSel = h("select", { class: "field sm", "aria-label": "Top results to consider", onchange: () => {} },
-    [3, 5, 10].map((k) => h("option", { value: k, selected: k === 5 }, `Top ${k}`)));
+  const kSel = createSelect({ label: "Top results to consider", value: 5, options: [3, 5, 10].map((k) => [k, `Top ${k}`]) });
   const el = h("section", { class: "view view-eval" },
     h("header", { class: "view-head" }, h("div", {}, h("h1", {}, "Evaluate retrieval"),
       h("p", { class: "lede" }, "Run the labelled test queries against each engine, and against both fused. This shows what routing buys you.")),
@@ -25,8 +26,8 @@ export function EvaluateView(ctx) {
     setRunning(true); mount(body, skeleton(6));
     try { last = await api.evaluate(Number(kSel.value)); paint(); }
     catch (e) { mount(body, e instanceof ApiError && e.code === "eval_set_missing"
-      ? emptyState({ title: "No evaluation set found", body: "Add labelled queries to data/eval/queries.jsonl (or set EVAL_FILE) and run again." })
-      : errorBlock({ title: "The evaluation didn’t run", message: e instanceof ApiError ? e.friendly : "Unexpected error.", onRetry: run })); }
+      ? guide({ title: "Add some test questions first", body: "Evaluation needs questions with a known right document. Put them in data/eval/queries.jsonl, then run it again." })
+      : problem(e, { title: "The evaluation didn’t run", retry: run })); }
     setRunning(false);
   }
 
@@ -58,6 +59,7 @@ export function EvaluateView(ctx) {
         h("tbody", {}, rows.map((q) => h("tr", {}, h("th", { scope: "row" }, h("span", { class: "q-text" }, q.query), h("span", { class: "q-type" }, q.type), h("span", { class: "q-want" }, `expects ${q.relevant.join(", ")}`)),
           MODES.map(([m]) => h("td", {}, cell(q.modes[m]))))))))
         : h("p", { class: "meta-line" }, "Every method ranked the right document first for every query."));
+    reveal(body);
   }
 
   return {
@@ -66,7 +68,8 @@ export function EvaluateView(ctx) {
       document.title = `Evaluate · ${ctx.health().app_name || "Retrievix"}`;
       setRunning(false);
       if (last) paint();
-      else mount(body, emptyState({ title: "No results yet", body: "Evaluation runs every test query through every method. It takes a few seconds." }));
+      else reveal(mount(body, guide({ title: "How good is search, really?", body: "This asks every test question with each search method and checks whether the right document came first. It usually takes a few seconds.",
+        steps: ["Press Run evaluation.", "Compare the bars: longer means the right document was ranked higher.", "Open Query by query to see exactly what was missed."] })));
     },
     hide() {},
   };

@@ -4,7 +4,7 @@ Retrieval:   POST /search  /route          Agent:  POST /ask  /ask/stream (SSE)
 Library:     GET /documents, GET|PUT|DELETE /documents/{path}, POST /uploads, GET /uploads/{id}, POST /ingest
 Chats:       GET|DELETE /conversations, GET|PATCH|DELETE /conversations/{id}, POST /turns/{id}/rating
 Figures:     GET /insights   GET /map   POST /map/locate
-Operations:  GET /health /metrics  POST /eval    UI:     GET /  (static, served from ahsr/web)
+Operations:  GET /health /metrics  POST /eval /warmup    UI:  GET /  (static, served from ahsr/web)
 
 Every error is returned as ``{"error": {"code", "message", "request_id"}}``.
 """
@@ -24,14 +24,14 @@ from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ahsr import __version__
 from ahsr.config import get_settings
-from ahsr.errors import RateLimited, ServiceError, Unauthorized
+from ahsr.errors import BadRequest, RateLimited, ServiceError, Unauthorized
 from ahsr.metrics import METRICS
 from ahsr.ratelimit import TokenBucketLimiter
 from ahsr.service import SearchService, get_service
@@ -96,6 +96,7 @@ class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=20_000)
     top_k: int = Field(5, ge=1, le=50)
     mode: Literal["hybrid", "hybrid_flat", "hybrid_server", "dense", "sparse"] = "hybrid"
+    sources: list[str] = Field([], max_length=50, description="Only look in these documents. Empty: everywhere.")
 
 
 class RouteRequest(BaseModel):
@@ -105,12 +106,15 @@ class RouteRequest(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=20_000)
     fresh: bool = Field(False, description="Write a new answer even if a saved one exists.")
+    length: Literal["short", "normal", "detailed"] = "normal"
+    sources: list[str] = Field([], max_length=50, description="Only look in these documents. Empty: everywhere.")
     conversation_id: str | None = Field(None, max_length=64, description=(
         "/ask/stream only: 'new' or a conversation's id. Saves the exchange and allows follow-ups. Needs X-Client-Id."))
 
 
-class TitleBody(BaseModel):
-    title: str = Field(min_length=1, max_length=400)
+class ConversationBody(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=400)
+    pinned: bool | None = None
 
 
 class RatingBody(BaseModel):
@@ -185,6 +189,8 @@ async def _middleware(request: Request, call_next):
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if ctype.startswith("application/json"):
         response.headers["Cache-Control"] = "no-store"
+    elif request.url.path.startswith("/assets/") and response.status_code in (200, 304):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"      # the address changes with the content
     elif ctype.startswith("font/") or request.url.path.startswith("/fonts/"):
         response.headers["Cache-Control"] = "public, max-age=604800"
     else:                                                # revalidate, so an update never mixes old and new UI files
@@ -199,13 +205,18 @@ async def _middleware(request: Request, call_next):
 # -------------------------------------------------------------------------------------- routes ----
 @app.get("/health", tags=["operations"])
 def health(svc: SearchService = Depends(get_service)):
-    info = svc.health()
+    info = {**svc.health(), "ui_build": ui_build()}
     return JSONResponse(info, status_code=200 if info["status"] == "ok" else 503)
 
 
 @app.get("/metrics", tags=["operations"], dependencies=[guard(0.25)], response_class=PlainTextResponse)
 def metrics(svc: SearchService = Depends(get_service)):
     return PlainTextResponse(svc.metrics(), media_type="text/plain; version=0.0.4")
+
+
+@app.post("/warmup", tags=["operations"], status_code=202, dependencies=[guard(0.5)])
+def warmup(svc: SearchService = Depends(get_service)):
+    return svc.warm_up()
 
 
 @app.get("/suggestions", tags=["retrieval"], dependencies=[guard(1)])
@@ -220,19 +231,19 @@ def route(req: RouteRequest, svc: SearchService = Depends(get_service)):
 
 @app.post("/search", tags=["retrieval"], dependencies=[guard(1)])
 def search(req: SearchRequest, svc: SearchService = Depends(get_service)):
-    return svc.search(req.query, req.top_k, req.mode)
+    return svc.search(req.query, req.top_k, req.mode, req.sources)
 
 
 @app.post("/ask", tags=["agent"], dependencies=[guard(5)])
 def ask(req: AskRequest, svc: SearchService = Depends(get_service)):
-    return svc.ask(req.question, req.fresh)
+    return svc.ask(req.question, req.fresh, req.length, req.sources)
 
 
 @app.post("/ask/stream", tags=["agent"], dependencies=[guard(5)])
 def ask_stream(req: AskRequest, svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
     svc.clean_text(req.question, "question")             # fail fast with a proper 400, before streaming starts
-    stream = (svc.chat_events(req.question, x_client_id, req.conversation_id, req.fresh) if req.conversation_id
-              else svc.ask_events(req.question, req.fresh))
+    stream = (svc.chat_events(req.question, x_client_id, req.conversation_id, req.fresh, req.length, req.sources)
+              if req.conversation_id else svc.ask_events(req.question, req.fresh, "", req.length, req.sources))
 
     def events():
         for ev in stream:
@@ -257,9 +268,16 @@ def get_conversation(cid: str, svc: SearchService = Depends(get_service), x_clie
 
 
 @app.patch("/conversations/{cid}", tags=["chats"], dependencies=[guard(1)])
-def rename_conversation(cid: str, body: TitleBody, svc: SearchService = Depends(get_service),
+def update_conversation(cid: str, body: ConversationBody, svc: SearchService = Depends(get_service),
                         x_client_id: str | None = Header(default=None)):
-    return svc.rename_conversation(x_client_id, cid, body.title)
+    if body.title is None and body.pinned is None:
+        raise BadRequest("Send a title, pinned, or both.", code="nothing_to_change")
+    out = {"id": cid}
+    if body.title is not None:
+        out.update(svc.rename_conversation(x_client_id, cid, body.title))
+    if body.pinned is not None:
+        out.update(svc.pin_conversation(x_client_id, cid, body.pinned))
+    return out
 
 
 @app.delete("/conversations/{cid}", tags=["chats"], dependencies=[guard(1)])
@@ -346,5 +364,35 @@ def evaluate(req: EvalRequest | None = None, svc: SearchService = Depends(get_se
 
 # UI: mounted last so it never shadows an API route.
 _WEB = Path(__file__).resolve().parent.parent / "web"
+
+
+def ui_build() -> str:
+    """Changes whenever any UI file does."""
+    if not (_settings.serve_ui and _WEB.is_dir()):
+        return ""
+    files = sorted(p for p in _WEB.rglob("*") if p.suffix in (".js", ".css", ".html"))
+    stats = ((p.relative_to(_WEB).as_posix(), p.stat()) for p in files)
+    return hashlib.sha256("|".join(f"{n}:{s.st_size}:{s.st_mtime_ns}" for n, s in stats).encode()).hexdigest()[:12]
+
+
+class BuildFiles(StaticFiles):
+    """Serves /assets/<build>/js/main.js. Modules import each other by relative path, so one page can only ever
+    load files of one build, whatever older copies a browser has kept. Any other build is a 404."""
+
+    def get_path(self, scope) -> str:
+        build, _, rest = super().get_path(scope).replace("\\", "/").partition("/")
+        return rest if rest and hmac.compare_digest(build, ui_build()) else "no-such-build"
+
+
+def index() -> HTMLResponse:
+    page, base = (_WEB / "index.html").read_text(encoding="utf-8"), f"/assets/{ui_build()}"
+    for kind in ("js", "css"):
+        page = page.replace(f'="/{kind}/', f'="{base}/{kind}/')
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
 if _settings.serve_ui and _WEB.is_dir():
+    for _path in ("/", "/index.html"):
+        app.add_api_route(_path, index, methods=["GET", "HEAD"], include_in_schema=False)
+    app.mount("/assets", BuildFiles(directory=_WEB), name="assets")
     app.mount("/", StaticFiles(directory=_WEB, html=True), name="ui")

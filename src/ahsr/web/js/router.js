@@ -3,7 +3,7 @@ export function parseHash(hash = location.hash) {
   const raw = hash.replace(/^#/, "") || "/";
   const [pathPart, query = ""] = raw.split("?");
   const segs = pathPart.split("/").filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
-  return { view: segs[0] || "home", rest: segs.slice(1).join("/"), params: Object.fromEntries(new URLSearchParams(query)) };
+  return { view: segs[0] || "", rest: segs.slice(1).join("/"), params: Object.fromEntries(new URLSearchParams(query)) };
 }
 
 export function buildHash(view, { rest = "", params = {} } = {}) {

@@ -30,6 +30,7 @@ CITATION_CHARS = 1200
 
 class SubState(TypedDict, total=False):
     sub_query: str
+    sources: list[str]             # only look in these documents (empty: everywhere)
     current_query: str
     attempts: int
     tried: list[str]
@@ -45,6 +46,8 @@ class SubState(TypedDict, total=False):
 
 class AgentState(TypedDict, total=False):
     question: str
+    sources: list[str]             # only look in these documents (empty: everywhere)
+    length: str                    # short | normal | detailed
     topic: str                     # what the previous question was about, if this is a follow-up
     sub_queries: list[str]
     results: Annotated[list[dict], operator.add]     # fan-in from parallel branches
@@ -61,7 +64,7 @@ def _short(q: str, n: int = 60) -> str:
 
 def build_research_graph(retriever, llm, tools: list, s: Settings):
     def retrieve(st: SubState):
-        res = retriever.search(st["current_query"], top_k=s.top_k)
+        res = retriever.search(st["current_query"], top_k=s.top_k, **({"sources": st["sources"]} if st.get("sources") else {}))
         line = (f"retrieve[try {st['attempts'] + 1}] '{_short(st['current_query'])}' -> "
                 f"route={res.route.label} (sparse_w={res.route.sparse_weight}) hits={len(res.hits)}")
         step = {"kind": "retrieve", "attempt": st["attempts"] + 1, "query": st["current_query"],
@@ -80,7 +83,9 @@ def build_research_graph(retriever, llm, tools: list, s: Settings):
     def after_grade(st: SubState) -> str:
         if st["good"]:
             return "finish"
-        return "rewrite" if st["attempts"] < s.max_rewrites else "tools"
+        if st["attempts"] < s.max_rewrites:
+            return "rewrite"
+        return "finish" if st.get("sources") else "tools"       # asked about these documents: don't look elsewhere
 
     def rewrite(st: SubState):
         new = llm.rewrite(st["sub_query"], st["tried"], st["hits"])
@@ -189,7 +194,7 @@ def build_agent(retriever, llm, tools: list, s: Settings):
         return {"sub_queries": subs, "trace": [f"decompose -> {len(subs)} sub-quer{'y' if len(subs) == 1 else 'ies'}"]}
 
     def fan_out(st: AgentState):
-        return [Send("research", {"sub_query": q, "current_query": q, "attempts": 0, "tried": [],
+        return [Send("research", {"sub_query": q, "current_query": q, "attempts": 0, "tried": [], "sources": st.get("sources") or [],
                                   "trace": [], "steps": []}) for q in st["sub_queries"]]
 
     def research(st: SubState):
@@ -210,7 +215,8 @@ def build_agent(retriever, llm, tools: list, s: Settings):
         question = st["question"]
         if st.get("topic"):
             question += f"\n(A follow-up. The previous question was about: {st['topic']})"
-        answer, answered_by = llm.answer(question, view)
+        length = st.get("length") or "normal"
+        answer, answered_by = llm.answer(question, view, **({} if length == "normal" else {"length": length}))
         return {"answer": answer, "answered_by": answered_by, "citations": citations,
                 "research": [summarize_result(r, r["refs"]) for r in view],
                 "trace": [f"synthesize -> {len(citations)} citations"]}

@@ -1,8 +1,8 @@
 # Project Status
 
-Updated: 2027-01-01
+Updated: 2027-01-02
 
-## Current state (0.5.0)
+## Current state (0.6.0)
 
 The approved plan in `AGENTS.md` is implemented. Commits and pushes are left to the user.
 
@@ -15,11 +15,14 @@ The approved plan in `AGENTS.md` is implemented. Commits and pushes are left to 
 | Router training | 37 s on CPU; 60/60 held-out against 53/60 for the rules | Queries and templates share an author. Opt in with `ROUTER_MODEL=models/router` |
 | Dense and sparse training | Three-step run only; checkpoints load | Not a useful fine-tune |
 | On-disk Qdrant without Docker | Verified | 4 parallel questions, restart with 0 passages re-embedded |
-| Liquid glass UI | Verified | Beige, matte black and 390 px in Chromium. Calculated text contrast is at least 4.5:1. About 60 fps was measured on 0.4.0, not repeated. Safari and Firefox not checked |
+| Liquid glass UI | Verified | Beige, matte black and 390 px in Chromium. 1,758 pieces of text measured on screen across both themes and all six accents: body text is at least 4.5:1. Chart labels need a separate check, and the decorative "/" between headings is below it. 60 fps on Home during constant cursor movement on the 8 GB laptop. Safari and Firefox not checked |
 | Chat, follow-ups, ratings, insights, map | Verified | `tests/test_chats.py`; every screen driven in Chromium on desktop and 390 px; real models in Docker. Follow-ups without a key use simple rules |
-| Chat storage | Verified | Chats survive a container stop/start; another browser id gets 404 |
+| Document scope, answer length, pin, download, stop, edit | Verified | `tests/test_workspace.py`, browser run, and scope and length in Docker with the real models |
+| Interface updates | Verified | Files are served under a per-version address; another version returns 404 |
+| Warm-up | Measured | First answer 1.1 s after warm-up in Docker, about 11.5 s without |
+| Chat storage | Verified | Chats survive a container stop/start; another browser id gets 404. A 0.5.0 database opens in 0.6.0 |
 | Saved answers, `/metrics` | Verified with a stand-in model | `tests/test_production.py` |
-| Docker | Verified 2027-01-01 | Built and run in Docker Desktop: search, ask, upload, and stop/start with the index kept. About 0.5 GB for both containers shortly after a restart |
+| Docker | Verified 2027-01-02 | Built and run in Docker Desktop: search, ask, upload, and stop/start with the index kept. About 0.5 GB for both containers shortly after a restart |
 | GitHub Actions | Passed on `b761e9c` | Linux, Python 3.10 and 3.12, plus the UI checks. Earlier runs failed |
 
 The 2 GiB free-memory rule used earlier is no longer needed for the default models: they were measured well below it.

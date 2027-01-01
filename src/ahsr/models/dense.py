@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ahsr.models.runtime import LazyModel
+from ahsr.models.runtime import LazyModel, from_disk_first
 
 
 def pool(hidden, attention_mask, mode: str = "cls"):
@@ -27,7 +27,7 @@ class HFDenseEncoder(LazyModel):
         """Vector size, read from the model's small config file so that asking doesn't load the weights."""
         if not self._dim:
             from transformers import AutoConfig
-            self._dim = int(AutoConfig.from_pretrained(self.model_name, cache_dir=self.cache_dir).hidden_size)
+            self._dim = int(from_disk_first(AutoConfig, self.model_name, self.cache_dir).hidden_size)
         return self._dim
 
     def encode(self, texts: list[str], is_query: bool = False, batch_size: int | None = None) -> np.ndarray:

@@ -2,24 +2,22 @@
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 15px; border-radius: var(--radius); border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink); font-weight: 500; font-size: .92rem; text-decoration: none; white-space: nowrap; transition: background .15s, border-color .15s; }
 .btn:hover { background: var(--sunken); }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
-.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-.btn.primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
 .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn.danger-ghost { color: var(--bad); }
 .btn.sm { height: 32px; padding: 0 11px; font-size: .85rem; }
 .icon-btn { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; border: 0; background: transparent; color: var(--ink-2); }
 .icon-btn:hover { background: var(--sunken); color: var(--ink); }
 .icon-btn.sm { width: 28px; height: 28px; border-radius: 7px; }
-.link-btn { border: 0; background: none; padding: 0; color: var(--meaning-ink); font-size: .88rem; font-weight: 500; text-decoration: underline; text-underline-offset: .2em; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--accent-ink); font-size: .88rem; font-weight: 500; text-decoration: underline; text-underline-offset: .2em; }
 .field { width: 100%; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--rule-strong); background: var(--surface); }
-.field:focus-visible { outline-offset: 0; border-color: var(--meaning); }
+.field:focus-visible { outline-offset: 0; border-color: var(--accent); }
 .field.mono { font: .88rem/1.55 var(--font-mono); resize: vertical; }
 .field.sm { width: auto; height: 38px; padding: 0 10px; }
 .label { display: grid; gap: 6px; font-weight: 500; font-size: .9rem; margin-top: 14px; }
 .hint { color: var(--ink-3); font-size: .84rem; margin-top: 6px; }
 .field-error { color: var(--bad); font-size: .88rem; min-height: 1.2em; margin-top: 8px; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--ink-2); cursor: pointer; }
-.check input { accent-color: var(--ink); width: 16px; height: 16px; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; }
 
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--sunken); }
 .seg-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-weight: 500; font-size: .88rem; }
@@ -48,8 +46,7 @@ code.inline { font-size: .86em; padding: .1em .4em; border-radius: 5px; backgrou
 .notice-body { flex: 1; display: grid; gap: 2px; font-size: .94rem; } .notice-body p { color: var(--ink-2); }
 .notice.warn > .icon { color: var(--exact-ink); }
 .notice.error > .icon { color: var(--bad); }
-.empty { padding: 56px 0; display: grid; gap: 10px; justify-items: start; max-width: 52ch; }
-.empty p { color: var(--ink-2); } .empty-actions { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.empty-actions { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 
 .skeleton { display: grid; gap: 12px; padding: 6px 0; }
 .skeleton i { display: block; height: 14px; border-radius: 7px; background: linear-gradient(90deg, var(--sunken) 30%, var(--rule) 50%, var(--sunken) 70%); background-size: 300% 100%; animation: shimmer 1.4s linear infinite; }
@@ -88,5 +85,5 @@ figure.code pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-size: .8
 figure.code mark { padding: 0; }
 
 /* ---------- citations ---------- */
-.cite { display: inline-grid; place-items: center; min-width: 1.55em; height: 1.55em; padding: 0 .35em; margin: 0 .1em; border: 0; border-radius: 999px; background: var(--meaning-soft); color: var(--meaning-ink); font: 700 .7rem var(--font-ui); vertical-align: .12em; transition: background .15s, color .15s; }
-.cite:hover, .cite:focus-visible { background: var(--meaning); color: var(--paper); }
+.cite { --meaning-soft: var(--accent-soft); --meaning-ink: var(--accent-ink); --meaning: var(--accent); display: inline-grid; place-items: center; min-width: 1.55em; height: 1.55em; padding: 0 .35em; margin: 0 .1em; border: 0; border-radius: 999px; background: var(--meaning-soft); color: var(--meaning-ink); font: 700 .7rem var(--font-ui); vertical-align: .12em; transition: background .15s, color .15s; }
+.cite:hover, .cite:focus-visible { background: var(--meaning); color: var(--on-accent); }

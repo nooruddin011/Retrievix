@@ -1,9 +1,11 @@
-import { api, ApiError } from "../api.js";
+import { api } from "../api.js";
 import { fmtMs, h, icon, mount, plural, debounce } from "../dom.js";
 import { buildHash, navigate } from "../router.js";
+import { prefs, remember } from "../state.js";
 import { queryTerms } from "../terms.js";
 import { createBalance } from "../ui/balance.js";
-import { announce, emptyState, errorBlock, skeleton, toast } from "../ui/feedback.js";
+import { announce, guide, problem, skeleton, toast } from "../ui/feedback.js";
+import { reveal } from "../ui/motion.js";
 import { slidingPill } from "../ui/glass.js";
 import { passageRow } from "../ui/passage.js";
 
@@ -48,7 +50,8 @@ export function SearchView(ctx) {
     input.value = q; autosize(); liveRoute.cancel();
     el.dataset.hasQuery = q ? "true" : "false";
     stage.dataset.view = params.view === "compare" ? "compare" : "fused";
-    if (!q) { cancel(); balance.idle(); home(); input.focus(); document.title = `${ctx.health().app_name || "Retrievix"}`; return; }
+    api.warmUp().catch(() => {});
+    if (!q) { cancel(); balance.idle(); home(); input.focus(); document.title = `Search · ${ctx.health().app_name || "Retrievix"}`; return; }
     document.title = `${q} · ${ctx.health().app_name || "Retrievix"}`;
     runSearch(q);
     api.route(q).then((r) => { if (input.value.trim() === q) balance.set(r); }).catch(() => {});
@@ -68,16 +71,19 @@ export function SearchView(ctx) {
     const health = ctx.health();
     const blocks = [];
     if (health.chunks === 0) {
-      blocks.push(emptyState({ title: "There’s nothing to search yet", body: "Add some documents and they’ll be indexed straight away.",
-        actions: [h("a", { class: "btn primary", href: "#/library" }, icon("plus", 16), "Add documents")] }));
+      blocks.push(guide({ title: "There’s nothing to search yet", body: "Add a document and it can be found within seconds.",
+        actions: [h("a", { class: "btn primary", href: "#/library" }, "Add documents")] }));
     } else {
+      const recent = h("div", { class: "home-block" }), paintRecent = () => mount(recent, prefs.searches.length ? [h("div", { class: "block-head" }, h("h2", { class: "block-title" }, "Recent searches"), h("button", { type: "button", class: "link-btn", onclick: () => { prefs.searches = []; paintRecent(); } }, "Clear")),
+        h("div", { class: "try left" }, prefs.searches.map((q) => h("button", { type: "button", class: "next-chip", onclick: () => submit(q) }, q)))] : null);
+      paintRecent(); if (prefs.searches.length) blocks.push(recent);
       const slot = h("div", { class: "home-block" });
       const paint = (items) => { mount(slot, items.length ? [h("h2", { class: "block-title" }, "Try one of these"), suggestionList(items)] : null); };
       if (suggestionsCache) paint(suggestionsCache);
       api.suggestions().then((r) => { suggestionsCache = r.suggestions; paint(suggestionsCache); }).catch(() => {});
       blocks.push(slot);
     }
-    mount(stage, h("div", { class: "home" }, blocks));
+    mount(stage, reveal(h("div", { class: "home" }, blocks)));
   }
 
   // ---- search --------------------------------------------------------------------------------
@@ -91,14 +97,14 @@ export function SearchView(ctx) {
         compare ? api.search(q, "dense", 5, { signal: ctl.signal }) : null,
         compare ? api.search(q, "sparse", 5, { signal: ctl.signal }) : null]);
       if (id !== runId) return;
-      balance.set(fused.route);
+      balance.set(fused.route); prefs.searches = remember(prefs.searches, q);
       mount(stage, h("div", { class: "results" }, resultsHead(q, fused, compare), fused.hits.length === 0
-        ? emptyState({ title: "No passages matched", body: "Try different words, or add the missing documentation in the Library.", actions: [h("a", { class: "btn", href: "#/library" }, "Open library")] })
-        : compare ? compareGrid(fused, dense, sparse, terms) : h("ol", { class: "passages" }, fused.hits.map((hit, i) => passageRow(hit, i, terms)))));
+        ? guide({ title: "No passages matched", body: "Try different words, or add a document that covers this.", actions: [h("a", { class: "btn", href: "#/library" }, "Open library")] })
+        : compare ? compareGrid(fused, dense, sparse, terms) : reveal(h("ol", { class: "passages" }, fused.hits.map((hit, i) => passageRow(hit, i, terms))))));
       announce(`${plural(fused.hits.length, "passage")} found.`);
     } catch (e) {
       if (id !== runId || ctl.signal.aborted) return;
-      mount(stage, errorBlock({ title: "Search didn’t work", message: e instanceof ApiError ? e.friendly : "Something unexpected happened.", onRetry: () => runSearch(q) }));
+      mount(stage, problem(e, { title: "Search didn’t work", retry: () => runSearch(q) }));
     }
   }
 
@@ -107,7 +113,7 @@ export function SearchView(ctx) {
       onclick: () => navigate(buildHash("search", { params: { q, view: view === "compare" ? "compare" : "" } })) }, icon(ic, 15), label);
     return h("div", { class: "results-head" },
       h("p", { class: "results-meta" }, h("strong", {}, q.length > 60 ? q.slice(0, 59) + "…" : q), ` · ${plural(res.hits.length, "passage")} in ${fmtMs(res.took_ms)}`),
-      h("div", { class: "results-tools" }, h("a", { class: "btn sm", href: buildHash("chat", { params: { q } }) }, icon("ask", 14), "Ask this in Chat"), slidingPill(h("div", { class: "seg", role: "radiogroup", "aria-label": "Layout" }, toggle("fused", "Ranked", "list"), toggle("compare", "Side by side", "columns")), ".on")));
+      h("div", { class: "results-tools" }, h("a", { class: "btn sm", href: buildHash("chat", { params: { q } }) }, "Ask this in Chat"), slidingPill(h("div", { class: "seg", role: "radiogroup", "aria-label": "Layout" }, toggle("fused", "Ranked", "list"), toggle("compare", "Side by side", "columns")), ".on")));
   }
 
   function compareGrid(fused, dense, sparse, terms) {

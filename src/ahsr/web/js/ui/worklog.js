@@ -73,8 +73,8 @@ export function createWorklog() {
       meta.textContent = fmtMs(final.took_ms ?? performance.now() - startedAt);
       setCollapsed(true);
     },
-    fail() {
-      el.dataset.state = "error"; title.textContent = "Stopped before finishing";
+    fail(text = "Stopped before finishing") {
+      el.dataset.state = "error"; title.textContent = text;
       list.querySelectorAll('[data-state="active"]').forEach((n) => set(n, "error"));
       setCollapsed(false);
     },

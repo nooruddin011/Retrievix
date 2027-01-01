@@ -15,6 +15,16 @@ def cpu_threads(requested: int = 0) -> int:
     return requested if requested > 0 else max(1, min(4, (os.cpu_count() or 2) // 2))
 
 
+def from_disk_first(auto_class, name: str, cache_dir: str | None = None):
+    """Use the copy on disk without asking Hugging Face about it: quicker, and it works with no internet connection.
+    Only a model that isn't there (or isn't complete) is downloaded."""
+    try:
+        return auto_class.from_pretrained(name, cache_dir=cache_dir, local_files_only=True)
+    except (OSError, ValueError):
+        log.info("downloading %s", name)
+        return auto_class.from_pretrained(name, cache_dir=cache_dir)
+
+
 class LazyModel:
     """Holds a tokenizer and a model that are loaded by the first call that needs them."""
     auto_class = "AutoModel"
@@ -43,7 +53,7 @@ class LazyModel:
             self.device = self._device or ("cuda" if torch.cuda.is_available() else "cpu")
             if self.device == "cpu":
                 torch.set_num_threads(cpu_threads(self._threads))
-            self.tok = transformers.AutoTokenizer.from_pretrained(self.model_name, cache_dir=self.cache_dir)
-            model = getattr(transformers, self.auto_class).from_pretrained(self.model_name, cache_dir=self.cache_dir)
+            self.tok = from_disk_first(transformers.AutoTokenizer, self.model_name, self.cache_dir)
+            model = from_disk_first(getattr(transformers, self.auto_class), self.model_name, self.cache_dir)
             self.model = model.to(self.device).eval()       # assigned last: `loaded` implies ready
             log.info("loaded %s on %s in %.1fs", self.model_name, self.device, time.perf_counter() - t0)

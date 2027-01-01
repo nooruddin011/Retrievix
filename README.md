@@ -9,7 +9,7 @@
 [![CI](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml/badge.svg)](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
-[![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-5b6ee1)](CHANGELOG.md)
+[![Version 0.6.0](https://img.shields.io/badge/version-0.6.0-5b6ee1)](CHANGELOG.md)
 
 [Features](#features) ·
 [Installation](#installation) ·
@@ -37,7 +37,7 @@ an API key, Retrievix quotes the matching passages instead.
 | Feature | What it does |
 |---|---|
 | **Hybrid search** | Combines dense (meaning) and learned sparse (exact term) retrieval, with weights chosen per query |
-| **Chat with follow-ups** | Conversations are saved and searchable from any screen; "how do I fix it?" keeps the topic |
+| **Chat with follow-ups** | Conversations are saved and searchable from any screen; "how do I fix it?" keeps the topic. Limit a chat to chosen documents, pin it, or download it |
 | **Cited answers** | Every answer links to its sources, down to the PDF page or CSV row |
 | **Agent workflow** | Splits complex questions, grades results, rewrites failed queries, and can fall back to code or GitHub issue search |
 | **Document library** | Upload PDF, Word, CSV, text and Markdown files, with progress and duplicate detection |
@@ -45,7 +45,7 @@ an API key, Retrievix quotes the matching passages instead.
 | **Saved answers** | A repeated question reuses its answer until your documents change, so it costs no quota |
 | **Knowledge map** | Plots every passage by meaning and shows where a question lands |
 | **Insights** | Shows usage, answer ratings, and the questions your documents could not answer |
-| **Liquid glass interface** | Beige and matte black themes, desktop and phone layouts, adjustable glass, and a command palette |
+| **Liquid glass interface** | Beige and matte black themes, six accent colours, light that follows the cursor, phone layout, and a command palette |
 | **Transparent results** | A live balance bar and a side-by-side view show what each search engine contributed |
 | **Built-in evaluation** | Measures each retrieval method on your own labelled queries |
 | **Trainable** | Includes scripts to fine-tune the router and both retrieval models |
@@ -136,7 +136,7 @@ Put one or both keys in `.env` to get written answers:
 uvicorn ahsr.api.main:app --port 8000
 ```
 
-Open **http://localhost:8000**. The first start downloads about 175 MB of model weights. The search index is kept in
+Open **http://localhost:8000**. The first start downloads about 175 MB of model weights; after that, search works offline. The search index is kept in
 `./qdrant_data`.
 
 <details>
@@ -184,14 +184,14 @@ the build command again after changing the code. The app is reachable only from 
 ## Usage
 
 1. **Add documents.** Open **Library** and drop in your files, or place them in `data/docs` before starting the app.
-2. **Ask in Chat.** You get a cited answer and can follow up. Use thumbs up or down to rate it.
+2. **Ask in Chat.** You get a cited answer and can follow up. Use **All documents** under the box to search only some files.
 3. **Search.** List the matching passages, or open **Side by side** to compare meaning-only, exact-only and combined results.
 4. **Explore.** **Knowledge map** shows how your documents relate. **Insights** lists what is missing from them.
 5. **Measure.** Run **Evaluate** to score each method on labelled queries.
 
 | Home | Home, matte black |
 |:---:|:---:|
-| ![Home with the question box, figures and recent chats](docs/img/home.png) | ![The same page in the matte black theme](docs/img/home-dark.png) |
+| ![Home with a picture of the passages, key figures and next steps](docs/img/home.png) | ![The same page in the matte black theme](docs/img/home-dark.png) |
 | **Knowledge map** | **Insights** |
 | ![Map of passages with a question placed among them](docs/img/map.png) | ![Usage figures, a daily chart and most used documents](docs/img/insights.png) |
 | **Side-by-side search** | **Chat, matte black** |
@@ -200,7 +200,8 @@ the build command again after changing the code. The app is reachable only from 
 | ![Library page showing a document split into passages](docs/img/library.png) | ![Evaluation table comparing retrieval methods](docs/img/evaluate.png) |
 
 **Shortcuts:** <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd> opens the command palette, <kbd>/</kbd> focuses the question box,
-<kbd>Enter</kbd> sends and <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. Change the theme and glass in **Settings**.
+<kbd>Enter</kbd> sends and <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. Change colours, movement, text size and answer length in
+**Settings**.
 
 ### Supported files
 
@@ -296,14 +297,14 @@ curl -X POST http://localhost:8000/search \
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /ask` | Full agent: answer, citations, sub-questions and trace. `"fresh": true` skips a saved answer |
+| `POST /ask` | Full agent: answer, citations, sub-questions and trace. `sources` limits it to some documents, `length` is `short`, `normal` or `detailed`, and `"fresh": true` skips a saved answer |
 | `POST /ask/stream` | The same, as server-sent events. Add `"conversation_id": "new"`, or an existing id, to save the exchange and follow up |
 | `GET`, `DELETE /conversations` | List or delete all of your chats |
-| `GET`, `PATCH`, `DELETE /conversations/{id}` | Open, rename or delete one chat |
+| `GET`, `PATCH`, `DELETE /conversations/{id}` | Open, rename, pin or delete one chat |
 | `POST /turns/{id}/rating` | Rate an answer: `1`, `0` or `-1` |
 | `GET /insights?days=30` | Usage, ratings and unanswered questions |
 | `GET /map`, `POST /map/locate` | Passage positions, and where a query lands among them |
-| `POST /search` | Retrieval only. `mode`: `hybrid`, `hybrid_flat`, `hybrid_server`, `dense` or `sparse` |
+| `POST /search` | Retrieval only. `mode`: `hybrid`, `hybrid_flat`, `hybrid_server`, `dense` or `sparse`. `sources` limits it to some documents |
 | `POST /route` | The router's decision for a query |
 | `GET /suggestions` | Example queries drawn from your documents |
 | `GET /documents` | List documents |
@@ -312,6 +313,7 @@ curl -X POST http://localhost:8000/search \
 | `GET /uploads/{id}` | Upload progress: `queued`, `processing`, `indexed` or `failed` |
 | `POST /ingest?full=false` | Sync the index with `DOCS_DIR` |
 | `POST /eval` | Run the labelled queries |
+| `POST /warmup` | Start loading the search models |
 | `GET /health` | Status, counts and active models |
 | `GET /metrics` | Request, latency and answer counts in Prometheus format |
 
@@ -397,7 +399,7 @@ data/             sample documents and evaluation queries
 
 ## Project status
 
-Version 0.5.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
+Version 0.6.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
 real models, both directly and in Docker Desktop.
 
 Not yet verified: live Groq and Gemini answers, and search quality on a large real-world collection.

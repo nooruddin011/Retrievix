@@ -33,7 +33,7 @@ export function openPalette({ pages, actions, chats }) {
     const add = (title, entries) => {
       if (!entries.length) return;
       rows.push(h("div", { class: "pal-group" }, title));
-      for (const e of entries) { const i = items.push(e) - 1; rows.push(h("button", { type: "button", class: "pal-item", role: "option", id: `pal-${i}`, tabindex: "-1", onclick: () => run(i), onmousemove: () => { if (active !== i) mark(i); } }, icon(e.icon, 16), h("span", { class: "pal-label" }, e.label), e.note ? h("span", { class: "pal-note" }, e.note) : null)); }
+      for (const e of entries) { const i = items.push(e) - 1; rows.push(h("button", { type: "button", class: "pal-item", role: "option", id: `pal-${i}`, tabindex: "-1", onclick: () => run(i), onmousemove: () => { if (active !== i) mark(i); } }, h("span", { class: "pal-label" }, e.label), e.note ? h("span", { class: "pal-note" }, e.note) : null)); }
     };
     if (q) add("Ask", [{ label: `Ask “${q}”`, icon: "ask", run: go(buildHash("chat", { params: { q } })) }, { label: `Find passages for “${q}”`, icon: "search", run: go(buildHash("search", { params: { q } })) }]);
     for (const [title, all] of groups) add(title, q ? all.map((e) => [score(`${e.label} ${e.note || ""}`, q), e]).filter(([s]) => s).sort((a, b) => b[0] - a[0]).slice(0, 5).map(([, e]) => e) : all.slice(0, title === "Go to" ? 9 : 4));
