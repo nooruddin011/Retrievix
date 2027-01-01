@@ -14,7 +14,7 @@
 
 .finder { display: grid; gap: 16px; max-width: 860px; }
 .finder-box { background: var(--surface); border: 1px solid var(--rule-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
-.finder-box:focus-within { border-color: var(--meaning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--meaning) 22%, transparent), var(--shadow); }
+
 .finder-top { padding: 16px 20px 6px; }
 .q-input { display: block; width: 100%; border: 0; background: transparent; resize: none; outline: none; font: 400 1.28rem/1.45 var(--font-read); color: var(--ink); min-height: 1.45em; max-height: 168px; padding: 0; }
 .q-input::placeholder { color: var(--ink-3); }
@@ -37,14 +37,13 @@
 /* home */
 .stage { margin-top: 34px; }
 .view-search[data-has-query="true"] .stage { margin-top: 30px; }
-.home { display: grid; gap: 34px; max-width: 860px; }
-.suggest-list, .recent-list { list-style: none; border-top: 1px solid var(--rule); }
-.suggest, .recent { display: flex; align-items: center; gap: 18px; width: 100%; min-height: 54px; padding: 10px 8px; border: 0; border-bottom: 1px solid var(--rule); background: transparent; text-align: left; color: var(--ink); transition: background .12s; }
-.suggest:hover, .recent:hover { background: var(--sunken); }
+.home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 34px; max-width: 860px; }
+.suggest-list { list-style: none; }
+.suggest { display: flex; align-items: center; gap: 18px; width: 100%; min-height: 54px; padding: 10px 8px; border: 0; border-bottom: 1px solid var(--rule); background: transparent; text-align: left; color: var(--ink); transition: background .12s; }
+.suggest:hover { background: var(--sunken); }
 .suggest .tag { flex: none; width: 168px; }
 .suggest-q { flex: 1; font-size: 1.02rem; overflow-wrap: anywhere; }
 .tag.e + .suggest-q { font: .92rem var(--font-mono); }
-.recent { gap: 12px; color: var(--ink-2); } .recent .icon { color: var(--ink-3); flex: none; } .recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) { .suggest { flex-direction: column; align-items: flex-start; gap: 4px; } .suggest .tag { width: auto; } }
 
 /* ranked passages */
@@ -91,11 +90,11 @@
 .foot-meta { color: var(--ink-3); font-size: .85rem; font-variant-numeric: tabular-nums; }
 @media (max-width: 1000px) { .ask-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; } }
 
-.sources { position: sticky; top: 80px; max-height: calc(100vh - 104px); overflow-y: auto; padding-right: 4px; }
+.sources { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; margin: 0 -10px; padding: 2px 10px 30px; }
 @media (max-width: 1000px) { .sources { position: static; max-height: none; } }
 .side-title { font: 600 .82rem var(--font-ui); color: var(--ink-3); margin-bottom: 8px; }
-.src-list { list-style: none; border-top: 1px solid var(--rule); }
-.src { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding: 16px 6px 16px 4px; border-bottom: 1px solid var(--rule); transition: background .25s; scroll-margin-top: 90px; }
+.src-list { list-style: none; }
+.src { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding: 16px 6px 16px 4px; border-bottom: 1px solid var(--rule); transition: background .25s; scroll-margin-top: 24px; }
 .src.flash { background: var(--meaning-soft); }
 .src.low { box-shadow: inset 3px 0 0 var(--exact); padding-left: 12px; }
 .src-n { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--meaning-soft); color: var(--meaning-ink); font: 700 .7rem var(--font-ui); margin-top: 1px; }
@@ -137,7 +136,7 @@
 .library-grid { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 44px; align-items: start; }
 .banner-slot:empty { display: none; } .banner-slot { margin-bottom: 8px; }
 .banner-slot .notice { margin-bottom: 14px; align-items: center; }
-.doc-list ul { list-style: none; border-top: 1px solid var(--rule); position: sticky; top: 80px; }
+.doc-list ul { list-style: none; position: sticky; top: 24px; }
 .doc-item { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 10px; padding: 13px 10px; border-bottom: 1px solid var(--rule); text-decoration: none; color: var(--ink); }
 .doc-item:hover { background: var(--sunken); }
 .doc-item[aria-current="page"] { background: var(--sunken); box-shadow: inset 3px 0 0 var(--ink); }

@@ -45,6 +45,7 @@ class SubState(TypedDict, total=False):
 
 class AgentState(TypedDict, total=False):
     question: str
+    topic: str                     # what the previous question was about, if this is a follow-up
     sub_queries: list[str]
     results: Annotated[list[dict], operator.add]     # fan-in from parallel branches
     trace: Annotated[list[str], operator.add]
@@ -182,7 +183,8 @@ def build_agent(retriever, llm, tools: list, s: Settings):
     research_graph = build_research_graph(retriever, llm, tools, s)
 
     def decompose(st: AgentState):
-        subs = [q for q in llm.decompose(st["question"], s.max_sub_queries) if q.strip()][: s.max_sub_queries]
+        args = (st["question"], s.max_sub_queries) + ((st["topic"],) if st.get("topic") else ())
+        subs = [q for q in llm.decompose(*args) if q.strip()][: s.max_sub_queries]
         subs = subs or [st["question"]]
         return {"sub_queries": subs, "trace": [f"decompose -> {len(subs)} sub-quer{'y' if len(subs) == 1 else 'ies'}"]}
 
@@ -205,7 +207,10 @@ def build_agent(retriever, llm, tools: list, s: Settings):
         order = {q: i for i, q in enumerate(st["sub_queries"])}
         results = sorted(st["results"], key=lambda r: order.get(r["sub_query"], 0))
         view, citations = build_evidence(results)
-        answer, answered_by = llm.answer(st["question"], view)
+        question = st["question"]
+        if st.get("topic"):
+            question += f"\n(A follow-up. The previous question was about: {st['topic']})"
+        answer, answered_by = llm.answer(question, view)
         return {"answer": answer, "answered_by": answered_by, "citations": citations,
                 "research": [summarize_result(r, r["refs"]) for r in view],
                 "trace": [f"synthesize -> {len(citations)} citations"]}

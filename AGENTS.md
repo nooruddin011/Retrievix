@@ -60,6 +60,21 @@ node --test tests/web/pure.test.mjs
 - [x] 7. Testing: full suite, smoke, browser check. Docker verified 2027-01-01. The Compose project is `retrievix-app`, because the old draft owns `retrievix`
 - [x] 8. Handover: README, CHANGELOG, status, commit message
 
+## Approved additions (2027-01-01)
+
+- [x] Liquid glass UI. The material lives in `css/glass.css`: only floating layers use `backdrop-filter`, cards use light only.
+  Keep text at 4.5:1 or better over the brightest part of the backdrop.
+- [x] Saved answers (`answer_cache.py`). Every change to documents must go through `SearchService._documents_changed`.
+- [x] `/metrics` (`metrics.py`), UI cache headers, pinned and hardened Docker setup
+
+## Approved additions, 0.5.0 (2027-01-01)
+
+- [x] App shell (sidebar, phone tab bar, Ctrl+K palette) with Home, Chat, Knowledge map, Insights and Settings
+- [x] Beige and matte black themes. Colours live in `css/tokens.css`; the dark values appear twice and must match.
+- [x] Saved chats (`history.py`). Every query must be limited to the owner, which is the hash of `X-Client-Id`.
+  Questions that depend on an earlier turn must not be written to, or read from, the answer cache.
+- [x] Knowledge map (`knowledge_map.py`), built from vectors already in the index, with no extra model
+
 Still open: live Groq/Gemini check once the user adds keys to `.env`; evaluation on the user's own documents.
 
 Left out on purpose: React frontend, landing page, multi-user workspaces.

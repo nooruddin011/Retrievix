@@ -2,87 +2,94 @@ import { api } from "./api.js";
 import { $, h, icon, mount, plural } from "./dom.js";
 import { onRoute, buildHash } from "./router.js";
 import { applyTheme, prefs } from "./state.js";
-import { answerStatus } from "./writer.js";
 import { keyDialog } from "./ui/dialogs.js";
 import { toast } from "./ui/feedback.js";
+import { refract, slidingPill } from "./ui/glass.js";
+import { openPalette } from "./ui/palette.js";
+import { ChatView } from "./views/chat.js";
 import { EvaluateView } from "./views/evaluate.js";
+import { HomeView } from "./views/home.js";
+import { InsightsView } from "./views/insights.js";
 import { LibraryView } from "./views/library.js";
+import { MapView } from "./views/map.js";
 import { SearchView } from "./views/search.js";
+import { SettingsView } from "./views/settings.js";
 
 let health = { reachable: false, app_name: "Retrievix", max_query_chars: 2000 };
-const ctx = { health: () => health, refreshHealth };
+const PAGES = [["home", "Home", "home"], ["chat", "Chat", "chat"], ["search", "Search", "search"], ["library", "Library", "library"],
+  ["map", "Knowledge map", "map"], ["insights", "Insights", "chart"], ["evaluate", "Evaluate", "check"], ["settings", "Settings", "gear"]];
+const factories = { home: HomeView, chat: ChatView, search: SearchView, library: LibraryView, map: MapView, insights: InsightsView, evaluate: EvaluateView, settings: SettingsView };
+const views = {};
+let current = null, currentName = "", route = { view: "home", rest: "" };
 
-const NAV = [["search", "Search", "search"], ["library", "Library", "library"], ["evaluate", "Evaluate", "chart"]];
-const views = {}, factories = { search: SearchView, library: LibraryView, evaluate: EvaluateView };
-let current = null, currentName = "";
+// ---- chats: one list, shared by the sidebar, Home, Settings and the palette ----------------------
+const chats = {
+  items: [],
+  list: () => chats.items,
+  async refresh() {
+    if (health.history) try { chats.items = (await api.chats()).conversations; } catch { /* keep the last list */ }
+    paintRecent();
+    return chats.items;
+  },
+};
+const ctx = { health: () => health, refreshHealth, chats, askKey, repaintTheme: paintTheme };
 
-// ---- header --------------------------------------------------------------------------------------
-const statusDot = h("span", { class: "dot" }), statusText = h("span", { class: "status-text" });
-const statusBtn = h("button", { type: "button", class: "status-btn", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: togglePanel }, statusDot, statusText);
-const themeBtn = h("button", { type: "button", class: "icon-btn", onclick: toggleTheme });
-const panel = h("div", { class: "status-panel", role: "dialog", "aria-label": "System status", hidden: true });
-const navEl = h("nav", { class: "nav", "aria-label": "Primary" }, NAV.map(([key, label, ic]) => h("a", { href: buildHash(key), dataset: { nav: key } }, icon(ic, 16), h("span", {}, label))));
+// ---- shell ---------------------------------------------------------------------------------------
+const link = ([key, label, ic]) => h("a", { href: buildHash(key), dataset: { nav: key } }, icon(ic, 18), h("span", {}, label));
+const mark = () => h("svg", { viewBox: "0 0 32 32", width: 26, height: 26, class: "mark", "aria-hidden": "true" },
+  h("rect", { class: "mk-m", x: 6, y: 5, width: 8, height: 22, rx: 4 }), h("rect", { class: "mk-e", x: 17, y: 11, width: 8, height: 16, rx: 4 }));
+const themeButton = () => h("button", { type: "button", class: "icon-btn theme-btn", onclick: toggleTheme });
+const statusLink = () => h("a", { class: "status-btn", href: "#/settings" }, h("span", { class: "dot" }), h("span", { class: "status-text" }));
+const brand = () => h("a", { class: "brand", href: "#/home" }, mark(), h("span", { class: "brand-name" }));
+const recent = h("div", { class: "recent-chats" });
+const sideNav = slidingPill(h("nav", { class: "nav", "aria-label": "Primary" }, PAGES.slice(0, 7).map(link)), '[aria-current="page"]');
+const TABS = ["home", "chat", "search", "library"];
+const tabs = h("nav", { class: "tabs nav", "aria-label": "Primary" }, PAGES.filter(([k]) => TABS.includes(k)).map(link), h("button", { type: "button", class: "tab-more", onclick: openMore }, icon("menu", 18), h("span", {}, "More")));
 
-function mark() {
-  return h("svg", { viewBox: "0 0 32 32", width: 26, height: 26, class: "mark", "aria-hidden": "true" },
-    h("rect", { class: "mk-m", x: 6, y: 5, width: 8, height: 22, rx: 4 }), h("rect", { class: "mk-e", x: 17, y: 11, width: 8, height: 16, rx: 4 }));
-}
-
-function buildBar() {
-  mount($("#bar"), h("div", { class: "bar-in" },
-    h("a", { class: "brand", href: "#/", "aria-label": `${health.app_name} home` }, mark(), h("span", {}, health.app_name)),
-    navEl, h("div", { class: "bar-right" }, h("div", { class: "status-wrap" }, statusBtn, panel), themeBtn)));
+function buildShell() {
+  mount($("#side"), h("div", { class: "side-in" }, h("div", { class: "side-top" }, brand(), themeButton()),
+    h("button", { type: "button", class: "palette-btn", onclick: showPalette }, icon("search", 16), h("span", {}, "Jump to…"), h("kbd", {}, navigator.platform?.startsWith("Mac") ? "⌘K" : "Ctrl K")),
+    sideNav, h("a", { class: "btn new-chat", href: "#/chat?new=1" }, icon("plus", 16), "New chat"), recent,
+    h("div", { class: "side-foot" }, statusLink(), h("a", { class: "icon-btn", href: "#/settings", "aria-label": "Settings", title: "Settings", dataset: { nav: "settings" } }, icon("gear", 18)))));
+  mount($("#top"), brand(), h("div", { class: "grow" }), h("button", { type: "button", class: "icon-btn", "aria-label": "Search or jump to", onclick: showPalette }, icon("search", 18)), themeButton(), statusLink());
+  mount($("#tabs"), slidingPill(tabs, '[aria-current="page"]'));
+  refract(tabs, { radius: 32, band: 20, strength: 46 });
   paintTheme();
+}
+function paintRecent() {
+  const items = chats.items.slice(0, 12);
+  mount(recent, items.length ? [h("h2", { class: "side-label" }, "Recent chats"), h("ul", {}, items.map((c) => h("li", {}, h("a", { href: buildHash("chat", { rest: c.id }), title: c.title, "aria-current": route.view === "chat" && route.rest === c.id ? "true" : null }, c.title))))] : null);
+}
+function openMore() {
+  const sheet = h("dialog", { class: "dialog sheet", "aria-label": "More pages", onclick: (e) => { if (e.target === sheet || e.target.closest("a")) sheet.close(); } }, h("nav", {}, PAGES.filter(([k]) => !TABS.includes(k)).map(link)));
+  sheet.addEventListener("close", () => sheet.remove());
+  document.body.append(sheet); sheet.showModal();
+}
+function showPalette() {
+  openPalette({ chats: chats.items, pages: PAGES.map(([key, label, ic]) => ({ label, icon: ic, run: () => { location.hash = buildHash(key); } })),
+    actions: [{ label: "New chat", icon: "plus", run: () => { location.hash = "#/chat?new=1"; } }, { label: "Upload documents", icon: "upload", run: () => { location.hash = "#/library?upload=1"; } },
+      { label: resolvedTheme() === "dark" ? "Use the beige theme" : "Use the matte black theme", icon: "moon", run: toggleTheme }, { label: "Run an evaluation", icon: "check", run: () => { location.hash = "#/evaluate"; } }] });
 }
 
 function resolvedTheme() { return prefs.theme === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : prefs.theme; }
 function paintTheme() {
   const dark = resolvedTheme() === "dark";
-  themeBtn.replaceChildren(icon(dark ? "sun" : "moon", 18));
-  themeBtn.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+  for (const b of document.querySelectorAll(".theme-btn")) { b.replaceChildren(icon(dark ? "sun" : "moon", 18)); b.setAttribute("aria-label", dark ? "Use the beige theme" : "Use the matte black theme"); b.title = b.getAttribute("aria-label"); }
 }
 function toggleTheme() { prefs.theme = resolvedTheme() === "dark" ? "light" : "dark"; applyTheme(); paintTheme(); }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintTheme);
 
-// ---- status --------------------------------------------------------------------------------------
+// ---- status and banners --------------------------------------------------------------------------
 function paintStatus() {
   const ok = health.reachable && health.status === "ok";
-  statusDot.className = `dot ${ok ? "ok" : health.reachable ? "warn" : "bad"}`;
-  statusBtn.setAttribute("aria-label", `System status: ${!health.reachable ? "server unreachable" : ok ? `${plural(health.documents ?? 0, "document")}, ${plural(health.chunks ?? 0, "passage")} indexed` : "degraded"}`);
-  statusText.textContent = !health.reachable ? "Offline" : !ok ? "Degraded" : `${plural(health.documents ?? 0, "doc")} · ${plural(health.chunks ?? 0, "passage")}`;
-  if (!panel.hidden) paintPanel();
-  paintBanners();
-}
-
-function row(label, value, note) { return h("div", { class: "kv" }, h("dt", {}, label), h("dd", {}, value, note ? h("span", { class: "kv-note" }, note) : null)); }
-function paintPanel() {
-  const hs = health, up = hs.uptime_s ?? 0;
-  mount(panel, h("h2", {}, "System"), h("dl", {},
-    row("Search engines", hs.demo_mode ? "Offline stand-ins" : "Hugging Face models", hs.demo_mode ? "Demo quality" : hs.encoder_backend),
-    row("Answers", ...answerStatus(hs.llm_targets)),
-    row("Extra tools", hs.tools?.length ? hs.tools.join(", ").replace(/_/g, " ") : "None configured"),
-    row("Index", `${plural(hs.chunks ?? 0, "passage")} in ${plural(hs.documents ?? 0, "document")}`),
-    row("Access", hs.read_only ? "Read-only" : "Can edit documents"),
-    row("Version", `${hs.version || "?"}`, up ? `up ${up < 3600 ? Math.ceil(up / 60) + " min" : Math.floor(up / 3600) + " h"}` : "")),
-    hs.auth_required ? h("button", { type: "button", class: "btn sm", onclick: () => { closePanel(); askKey(); } }, icon("key", 14), prefs.apiKey ? "Change API key" : "Set API key") : null,
-    prefs.theme !== "system" ? h("button", { type: "button", class: "link-btn", onclick: () => { prefs.theme = "system"; applyTheme(); paintTheme(); } }, "Use the system theme") : null);
-}
-function closePanel() { panel.hidden = true; statusBtn.setAttribute("aria-expanded", "false"); }
-function togglePanel() { panel.hidden = !panel.hidden; statusBtn.setAttribute("aria-expanded", String(!panel.hidden)); if (!panel.hidden) paintPanel(); }
-addEventListener("click", (e) => { if (!panel.hidden && !e.target.closest(".status-wrap")) closePanel(); });
-addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) { closePanel(); statusBtn.focus(); } });
-
-// ---- banners -------------------------------------------------------------------------------------
-function paintBanners() {
+  const text = !health.reachable ? "Offline" : !ok ? "Degraded" : `${plural(health.documents ?? 0, "document")} ready`;
+  for (const b of document.querySelectorAll(".status-btn")) { b.firstChild.className = `dot ${ok ? "ok" : health.reachable ? "warn" : "bad"}`; b.lastChild.textContent = text; b.setAttribute("aria-label", `System status: ${text}`); }
+  document.querySelectorAll(".brand-name").forEach((n) => { n.textContent = health.app_name || "Retrievix"; });
   const items = [];
-  if (!health.reachable) {
-    items.push(h("div", { class: "banner bad", role: "alert" }, icon("alert", 16), h("span", {}, "Can’t reach the server. Searches won’t work until it’s back."), h("button", { type: "button", class: "btn sm", onclick: refreshHealth }, "Retry")));
-  } else if (health.status !== "ok") {
-    items.push(h("div", { class: "banner bad", role: "alert" }, icon("alert", 16), h("span", {}, "The vector store isn’t responding. Search is unavailable until it recovers.")));
-  } else if (health.demo_mode && !prefs.demoDismissed) {
-    items.push(h("div", { class: "banner" }, icon("info", 16), h("span", {}, h("strong", {}, "Demo mode. "), "The search engines here are lightweight stand-ins, so results only preview the real thing. Set ", h("code", { class: "inline" }, "ENCODER_BACKEND=hf"), " for the real models."),
-      h("button", { type: "button", class: "icon-btn sm", "aria-label": "Dismiss", onclick: () => { prefs.demoDismissed = true; paintBanners(); } }, icon("x", 14))));
-  }
+  if (!health.reachable) items.push(h("div", { class: "banner bad", role: "alert" }, icon("alert", 16), h("span", {}, "Can’t reach the server. Nothing will work until it’s back."), h("button", { type: "button", class: "btn sm", onclick: refreshHealth }, "Retry")));
+  else if (!ok) items.push(h("div", { class: "banner bad", role: "alert" }, icon("alert", 16), h("span", {}, "The vector store isn’t responding. Search is unavailable until it recovers.")));
+  else if (health.demo_mode && !prefs.demoDismissed) items.push(h("div", { class: "banner" }, icon("info", 16), h("span", {}, h("strong", {}, "Demo mode. "), "Results only preview the real thing. Set ", h("code", { class: "inline" }, "ENCODER_BACKEND=hf"), " for the real models."),
+    h("button", { type: "button", class: "icon-btn sm", "aria-label": "Dismiss", onclick: () => { prefs.demoDismissed = true; paintStatus(); } }, icon("x", 14))));
   mount($("#banners"), items);
 }
 
@@ -95,7 +102,7 @@ async function askKey() {
   asking = false;
   if (key === null) return;
   prefs.apiKey = key;
-  await refreshHealth();
+  await refreshHealth(); chats.refresh();
   dispatchEvent(new HashChangeEvent("hashchange"));
 }
 addEventListener("hs:auth", () => { if (!asking) { toast(prefs.apiKey ? "That API key was rejected." : "This server needs an API key.", { kind: "error" }); askKey(); } });
@@ -107,33 +114,38 @@ async function refreshHealth() {
 }
 
 // ---- routing -------------------------------------------------------------------------------------
-function route({ view, rest, params }) {
-  const name = factories[view] ? view : "search";
+function go({ view, rest, params }) {
+  if (view === "search" && params.mode === "ask") { location.replace(buildHash("chat", { params: { q: params.q } })); return; }   // links from before Chat existed
+  const name = factories[view] ? view : "home", first = !views[name];
+  route = { view: name, rest };
   views[name] ||= factories[name](ctx);
+  if (first) views[name].el.classList.add("arrive");
   if (current && currentName !== name) current.hide?.();
-  if (currentName !== name) { mount($("#main"), views[name].el); current = views[name]; currentName = name; }
-  navEl.querySelectorAll("a").forEach((a) => (a.dataset.nav === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  if (currentName !== name) { mount($("#main"), views[name].el); current = views[name]; currentName = name; scrollTo(0, 0); }
+  else if (!current.keepsScroll) scrollTo(0, 0);
+  document.body.dataset.view = name;
+  for (const a of document.querySelectorAll("[data-nav]")) a.dataset.nav === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  paintRecent();
   views[name].show({ rest, ...params });
-  scrollTo({ top: 0 });
 }
 
 // ---- keyboard ------------------------------------------------------------------------------------
 addEventListener("keydown", (e) => {
-  const t = e.target, typing = t.matches?.("input, textarea, select, [contenteditable]");
-  if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); return showPalette(); }
+  const typing = e.target.matches?.("input, textarea, select, [contenteditable]");
+  if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector("dialog[open]")) {
     e.preventDefault();
-    if (currentName !== "search") location.hash = "#/search";
-    setTimeout(() => views.search?.focus(), 0);
+    const box = document.querySelector("#main .q-input");
+    box ? box.focus() : (location.hash = "#/chat");
   }
 });
 $("#skip").addEventListener("click", (e) => { e.preventDefault(); $("#main").focus(); });
 
 // ---- boot ----------------------------------------------------------------------------------------
 applyTheme();
-buildBar();
+buildShell();
 await refreshHealth();
-buildBar();
-paintStatus();
 setInterval(refreshHealth, 30000);
+chats.refresh();
 if (health.auth_required && !prefs.apiKey) askKey();
-onRoute(route);
+onRoute(go);

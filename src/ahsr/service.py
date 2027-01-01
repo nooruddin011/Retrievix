@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 from functools import lru_cache
@@ -15,19 +16,24 @@ from pathlib import Path
 from typing import Iterator
 
 from ahsr import __version__
+from ahsr.answer_cache import AnswerCache
 from ahsr.agent.graph import summarize_result
 from ahsr.container import Container, get_container
 from ahsr.errors import BadRequest, Conflict, Forbidden, NotFound, PayloadTooLarge, ServiceError, Unavailable
 from ahsr.eval.evaluate import evaluate_detailed
+from ahsr.history import HistoryStore, new_id, owner_of
 from ahsr.ingestion.chunker import chunk_markdown
 from ahsr.ingestion.extract import LOCATORS, ExtractionError, check_signature, file_chunks, format_of
 from ahsr.ingestion.ingest import load_chunks, remove_document, sync_directory, sync_document
 from ahsr.ingestion.library import SUPPORTED, DocumentLibrary, normalize_doc_path, upload_path
 from ahsr.ingestion.uploads import UploadJob, UploadManager
+from ahsr.knowledge_map import MAX_POINTS, KnowledgeMap
+from ahsr.metrics import METRICS
 from ahsr.retrieval.hybrid import MODES
 from ahsr.suggest import suggest_queries
 
 log = logging.getLogger(__name__)
+_CLIENT_ID = re.compile(r"[A-Za-z0-9-]{16,64}")
 
 
 def _ms(t0: float) -> int:
@@ -42,15 +48,23 @@ class SearchService:
         self.started_at = time.time()
         self._index_lock = threading.Lock()
         self._eval_lock = threading.Lock()
+        self._map_lock = threading.Lock()
+        self._map: KnowledgeMap | None = None
+        self.history = HistoryStore(self.s.history_path, self.s.max_conversations) if self.s.history_path else None
         self._suggestions: tuple[tuple, list[dict]] | None = None
+        self.answers = AnswerCache(self.s.answer_cache_size, self.s.answer_cache_ttl_s)
         self.uploads = UploadManager(self.library, container.store, container.dense, container.sparse,
                                      self._index_lock, on_change=self._documents_changed)
 
     def _documents_changed(self) -> None:
-        self._suggestions = None
+        """Call once the index reflects a change (or may): drops everything derived from the old documents."""
+        self._suggestions = self._map = None
+        self.answers.clear()
 
     def close(self) -> None:
         self.uploads.close()
+        if self.history:
+            self.history.close()
 
     # -- validation ------------------------------------------------------------------------------
     def clean_text(self, text: str, field: str = "query") -> str:
@@ -73,7 +87,7 @@ class SearchService:
                 "llm": type(self.c.llm).__name__, "llm_mode": self.c.llm.mode,
                 "llm_targets": self.c.llm.status(),
                 "tools": [t.name for t in self.c.tools], "auth_required": bool(self.s.api_key),
-                "read_only": self.s.read_only, "max_query_chars": self.s.max_query_chars,
+                "history": self.history is not None, "read_only": self.s.read_only, "max_query_chars": self.s.max_query_chars,
                 "max_doc_bytes": self.s.max_doc_bytes,
                 "max_upload_bytes": self.s.max_upload_bytes, "upload_formats": list(SUPPORTED), "uptime_s": int(time.time() - self.started_at)}
         try:
@@ -82,6 +96,19 @@ class SearchService:
             log.error("health: vector store check failed: %s", e)
             info.update(status="degraded", chunks=None, documents=None, error="The vector store is unreachable.")
         return info
+
+    def metrics(self) -> str:
+        gauges = {"ahsr_uptime_seconds": ("Seconds since the service started.", int(time.time() - self.started_at)),
+                  "ahsr_llm_targets_available": ("Hosted models that can be tried right now.",
+                                                 sum(bool(t["available"]) for t in self.c.llm.status()))}
+        try:
+            gauges["ahsr_indexed_passages"] = ("Passages in the search index.", self.c.store.count())
+            up = 1
+        except Exception:
+            log.warning("metrics: vector store check failed", exc_info=True)
+            up = 0
+        gauges["ahsr_vector_store_up"] = ("1 if the vector store answers.", up)
+        return METRICS.render(gauges)
 
     # -- retrieval -------------------------------------------------------------------------------
     @staticmethod
@@ -114,43 +141,178 @@ class SearchService:
                 "route": self._route_dict(res.route, res.routed), "hits": hits, "took_ms": _ms(t0)}
 
     # -- agent -----------------------------------------------------------------------------------
-    def ask(self, question: str) -> dict:
+    def _saved_answer(self, question: str, fresh: bool) -> dict | None:
+        saved = None if fresh else self.answers.get(question)
+        if saved:
+            METRICS.count("ahsr_answers_total", "Questions answered, by who wrote the answer.", writer="saved")
+        return saved
+
+    def _answered(self, question: str, out: dict, t0: float, generation: int, keep: bool = True) -> None:
+        writer = out["answered_by"]
+        METRICS.count("ahsr_answers_total", "Questions answered, by who wrote the answer.", writer=writer)
+        METRICS.observe("ahsr_answer_seconds", "Time to answer a question.", time.perf_counter() - t0)
+        if keep and writer != "offline":                          # quoting is free, and a model may be available next time
+            self.answers.put(question, out, generation)
+
+    def ask(self, question: str, fresh: bool = False) -> dict:
         q = self.clean_text(question, "question")
-        t0 = time.perf_counter()
+        t0, generation = time.perf_counter(), self.answers.generation
+        out = self._saved_answer(q, fresh)
+        cached = out is not None
         try:
-            out = self.c.agent.invoke({"question": q})
+            if not cached:
+                out = self.c.agent.invoke({"question": q})
+                self._answered(q, out, t0, generation)
         except Exception as e:
             log.exception("agent failed")
             raise Unavailable("The agent could not complete this question. Try again.") from e
         return {"question": q, "answer": out["answer"], "citations": out["citations"],
                 "sub_queries": out["sub_queries"], "trace": out["trace"], "research": out["research"],
-                "took_ms": _ms(t0), "llm_mode": out["answered_by"]}
+                "took_ms": _ms(t0), "llm_mode": out["answered_by"], "cached": cached}
 
-    def ask_events(self, question: str) -> Iterator[dict]:
+    def ask_events(self, question: str, fresh: bool = False, topic: str = "") -> Iterator[dict]:
         """Yield ``{"event", "data"}`` dicts as the graph progresses. Failures become an ``error`` event."""
         q = self.clean_text(question, "question")
-        t0 = time.perf_counter()
+        t0, generation = time.perf_counter(), self.answers.generation
         yield {"event": "start", "data": {"question": q, "llm_mode": self.c.llm.mode}}
+        saved = None if topic else self._saved_answer(q, fresh)      # a follow-up means little without its topic
+        if saved:
+            yield {"event": "decompose", "data": {"sub_queries": saved["sub_queries"], "trace": saved["trace"]}}
+            for r in saved["research"]:
+                yield {"event": "research", "data": r}
+            yield {"event": "synthesize", "data": {
+                "answer": saved["answer"], "citations": saved["citations"], "research": saved["research"],
+                "took_ms": _ms(t0), "llm_mode": saved["answered_by"], "cached": True}}
+            yield {"event": "done", "data": {"took_ms": _ms(t0)}}
+            return
+        plan: dict = {}
         try:
-            for update in self.c.agent.stream({"question": q}, stream_mode="updates"):
+            for update in self.c.agent.stream({"question": q, "topic": topic}, stream_mode="updates"):
                 for node, payload in update.items():
                     for p in (payload if isinstance(payload, list) else [payload]):
                         if not isinstance(p, dict):
                             continue
                         if node == "decompose":
+                            plan = {"sub_queries": p["sub_queries"], "trace": p["trace"]}
                             yield {"event": "decompose", "data": {"sub_queries": p["sub_queries"], "trace": p["trace"]}}
                         elif node == "research":
                             for r in p["results"]:
                                 yield {"event": "research", "data": summarize_result(r)}
                         elif node == "synthesize":
+                            self._answered(q, {**plan, **{k: p[k] for k in ("answer", "citations", "research", "answered_by")}},
+                                           t0, generation, keep=not topic)
                             yield {"event": "synthesize", "data": {
                                 "answer": p["answer"], "citations": p["citations"], "research": p["research"],
-                                "took_ms": _ms(t0), "llm_mode": p["answered_by"]}}
+                                "took_ms": _ms(t0), "llm_mode": p["answered_by"], "cached": False}}
             yield {"event": "done", "data": {"took_ms": _ms(t0)}}
         except Exception:
             log.exception("agent stream failed")
             yield {"event": "error", "data": {"code": "agent_failed",
                                               "message": "The agent hit an unexpected error. Try again."}}
+
+    # -- conversations ---------------------------------------------------------------------------
+    def _owner(self, client_id: str | None) -> tuple[HistoryStore, str]:
+        if self.history is None:
+            raise NotFound("Saved conversations are turned off on this server.", code="history_disabled")
+        if not client_id or not _CLIENT_ID.fullmatch(client_id):
+            raise BadRequest("Send a random id of 16 to 64 letters, digits or dashes as X-Client-Id.", code="client_id_required")
+        return self.history, owner_of(client_id)
+
+    def chat_events(self, question: str, client_id: str | None, conversation_id: str = "new", fresh: bool = False) -> Iterator[dict]:
+        """Like ``ask_events``, but remembers the exchange and understands follow-ups. Checks run before the
+        first event, so a bad request still gets a proper status code."""
+        q = self.clean_text(question, "question")
+        store, owner = self._owner(client_id)
+        topic, cid = "", new_id()
+        if conversation_id != "new":
+            topic, cid = self._topic(self.conversation(client_id, conversation_id)), conversation_id
+        return self._chat(store, owner, cid, q, topic, fresh)
+
+    @staticmethod
+    def _topic(conversation: dict) -> str:
+        last = conversation["turns"][-1] if conversation["turns"] else None
+        return "; ".join(last["sub_queries"] or [last["question"]])[:300] if last else ""
+
+    def _chat(self, store: HistoryStore, owner: str, cid: str, q: str, topic: str, fresh: bool) -> Iterator[dict]:
+        subs: list[str] = []
+        for ev in self.ask_events(q, fresh, topic):
+            data = ev["data"]
+            if ev["event"] == "start":
+                data["conversation_id"] = cid
+            elif ev["event"] == "decompose":
+                subs = data["sub_queries"]
+            elif ev["event"] == "synthesize":
+                data["turn_id"] = None
+                try:
+                    data["turn_id"] = store.add_turn(owner, cid, q, {**data, "sub_queries": subs}, data["llm_mode"], data["took_ms"])
+                except Exception:                        # the answer matters more than its record
+                    log.exception("could not save the conversation")
+            yield ev
+
+    def conversations(self, client_id: str | None) -> dict:
+        store, owner = self._owner(client_id)
+        return {"conversations": store.list(owner)}
+
+    def conversation(self, client_id: str | None, cid: str) -> dict:
+        store, owner = self._owner(client_id)
+        found = store.get(owner, cid)
+        if found is None:
+            raise NotFound("That conversation doesn’t exist any more.", code="conversation_not_found")
+        return found
+
+    def rename_conversation(self, client_id: str | None, cid: str, title: str) -> dict:
+        store, owner = self._owner(client_id)
+        title = " ".join(title.split())[:120]
+        if not title:
+            raise BadRequest("The title is empty.", code="empty_title")
+        if not store.rename(owner, cid, title):
+            raise NotFound("That conversation doesn’t exist any more.", code="conversation_not_found")
+        return {"id": cid, "title": title}
+
+    def delete_conversations(self, client_id: str | None, cid: str | None = None) -> dict:
+        store, owner = self._owner(client_id)
+        n = store.delete(owner, cid)
+        if cid and not n:
+            raise NotFound("That conversation doesn’t exist any more.", code="conversation_not_found")
+        return {"deleted": n}
+
+    def rate(self, client_id: str | None, turn_id: str, rating: int) -> dict:
+        store, owner = self._owner(client_id)
+        if not store.rate(owner, turn_id, rating):
+            raise NotFound("That answer doesn’t exist any more.", code="turn_not_found")
+        return {"id": turn_id, "rating": rating}
+
+    def insights(self, client_id: str | None, days: int) -> dict:
+        store, owner = self._owner(client_id)
+        return store.insights(owner, days)
+
+    # -- knowledge map ---------------------------------------------------------------------------
+    def _knowledge_map(self) -> KnowledgeMap:
+        with self._map_lock:
+            if self._map is None:
+                generation = self.answers.generation
+                try:
+                    rows, vectors = self.c.store.dense_vectors(MAX_POINTS)
+                    total = self.c.store.count()
+                except Exception as e:
+                    log.exception("reading vectors for the map failed")
+                    raise Unavailable("The map is temporarily unavailable. Check the vector store.") from e
+                points = [{"id": r["id"], "source": r.get("source", ""), "section": str(r.get("section") or ""),
+                           "text": str(r.get("text", ""))[:400]} for r in rows]
+                built = KnowledgeMap(points, vectors, total)
+                if generation != self.answers.generation:
+                    return built                         # documents changed meanwhile: don't keep an old picture
+                self._map = built
+            return self._map
+
+    def knowledge_map(self) -> dict:
+        return self._knowledge_map().as_dict()
+
+    def locate(self, query: str) -> dict:
+        q = self.clean_text(query)
+        hits = self.search(q, top_k=5, mode="dense")["hits"]
+        x, y = self._knowledge_map().locate(self.c.dense.encode([q], is_query=True)[0])
+        return {"query": q, "x": x, "y": y, "hits": [{k: h[k] for k in ("id", "source", "section", "score")} for h in hits]}
 
     @staticmethod
     def sse(ev: dict) -> str:
@@ -220,7 +382,6 @@ class SearchService:
         self._locked_index()
         try:
             created = self.library.write(rel, content)
-            self._suggestions = None
             try:
                 added, removed = sync_document(self.c.store, self.c.dense, self.c.sparse, self.s.docs_dir, rel, content)
             except Exception as e:
@@ -228,6 +389,7 @@ class SearchService:
                 raise Unavailable("The document was saved but could not be indexed. Use Re-index to retry.",
                                   code="index_failed") from e
         finally:
+            self._documents_changed()
             self._index_lock.release()
         return {"path": rel, "created": created, "added": added, "removed": removed,
                 "chunks": len(chunk_markdown(content, rel))}
@@ -283,9 +445,9 @@ class SearchService:
         self._locked_index()
         try:
             self.library.delete(rel)
-            self._suggestions = None
             removed = remove_document(self.c.store, rel)
         finally:
+            self._documents_changed()
             self._index_lock.release()
         return {"path": rel, "removed_chunks": removed}
 
@@ -297,8 +459,8 @@ class SearchService:
                 rep = sync_directory(self.c.store, self.c.dense, self.c.sparse, self.s.docs_dir, full=full)
             except FileNotFoundError as e:
                 raise NotFound(str(e), code="docs_dir_missing") from e
-            self._suggestions = None
         finally:
+            self._documents_changed()
             self._index_lock.release()
         return {**rep.as_dict(), "ingested_chunks": rep.chunks, "docs_dir": self.s.docs_dir}
 

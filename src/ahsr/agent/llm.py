@@ -43,7 +43,7 @@ def _snippet(text: str, limit: int = 320) -> str:
 class LLM:
     mode = "offline"
 
-    def decompose(self, question: str, max_n: int) -> list[str]: raise NotImplementedError
+    def decompose(self, question: str, max_n: int, topic: str = "") -> list[str]: raise NotImplementedError
     def grade(self, query: str, hits: list[Hit]) -> list[bool]: raise NotImplementedError
     def rewrite(self, query: str, tried: list[str], hits: list[Hit]) -> str: raise NotImplementedError
     def synthesize(self, question: str, results: list[dict]) -> str: raise NotImplementedError
@@ -64,7 +64,32 @@ class OfflineLLM(LLM):
         """A split fragment is a real sub-question if it has 2+ words or is a bare identifier."""
         return len(part.split()) >= 2 or any(pat.search(part) for _, pat, _ in PATTERNS)
 
-    def decompose(self, question: str, max_n: int) -> list[str]:
+    _LEANS = re.compile(r"^\s*(?:and|but|so|or|then|what about|how about|why|what if|which one)\b|"
+                        r"\b(?:it|its|that|this|they|them|their|those|these|there|one|same|instead)\b", re.I)
+
+    _POINTS_BACK = re.compile(r"\b(?:it|its|that|this|they|them|their|those|these)\b", re.I)
+    _FILLER = {"mean", "means", "work", "works", "use", "get", "about", "there", "tell"}
+
+    @classmethod
+    def with_topic(cls, question: str, topic: str) -> str:
+        """Complete a follow-up such as "what about refunds?" with what was being discussed. A question that
+        stands on its own is left alone, so changing the subject works."""
+        words = re.findall(r"[\w./-]+", question)
+        names_something = any(pat.search(question) for _, pat, _ in PATTERNS)
+        if not topic or names_something or not (cls._LEANS.search(question) or len(words) <= 2):
+            return question
+        if re.match(r"\s*(?:and|but|so|or|what about|how about)\b", question, re.I) and not cls._POINTS_BACK.search(question):
+            # "what about invoices?" names its own subject: keep the latest thread, not an old error code,
+            # which would otherwise outweigh the new word
+            topic = topic.split("; ")[-1]
+            for _, pat, _ in PATTERNS[:2]:
+                topic = pat.sub(" ", topic)
+        have = {w.lower() for w in words}
+        extra = [w for w in dict.fromkeys(re.findall(r"[\w./-]+", topic)) if w.lower() not in _STOP | cls._FILLER | have and len(w) > 2]
+        return f"{question.strip(' ?.,')} {' '.join(extra[:6])}".strip()
+
+    def decompose(self, question: str, max_n: int, topic: str = "") -> list[str]:
+        question = self.with_topic(question, topic)
         parts = [p.strip(" ?.,") for p in self._SPLIT.split(question)]
         parts = [p for p in parts if p and self._worth_keeping(p)]
         return (parts or [question.strip()])[:max_n]
@@ -135,22 +160,24 @@ class HostedLLM(OfflineLLM):
             return None
         return arr if isinstance(arr, list) else None
 
-    def decompose(self, question: str, max_n: int) -> list[str]:
-        if len(question.split()) <= 3:                       # "ERR_0x884A": nothing to split, save a call
-            return super().decompose(question, max_n)
+    def decompose(self, question: str, max_n: int, topic: str = "") -> list[str]:
+        if len(question.split()) <= 3 and self.with_topic(question, topic) == question:
+            # "ERR_0x884A": nothing to split or complete, save a call
+            return super().decompose(question, max_n, topic)
         try:
             arr = self._json_list(
                 "You split developer troubleshooting questions into independent, self-contained search "
                 "queries. Output ONLY a JSON array of strings. Single issue -> one element. Keep exact "
-                "identifiers (error codes, flags, function names) verbatim.",
-                f"Max {max_n} queries.\nQuestion: {question}", 600)
+                "identifiers (error codes, flags, function names) verbatim. If a previous topic is given and the "
+                "question depends on it, work that topic into the queries; otherwise ignore it.",
+                f"Max {max_n} queries.\n" + (f"Previous topic: {topic}\n" if topic else "") + f"Question: {question}", 600)
             if arr and all(isinstance(x, str) for x in arr):
                 parts = list(dict.fromkeys(x.strip() for x in arr if x.strip()))[:max_n]
                 if parts:
                     return parts
         except AllTargetsFailed as e:
             log.warning("decompose fallback: %s", e)
-        return super().decompose(question, max_n)
+        return super().decompose(question, max_n, topic)
 
     def grade(self, query: str, hits: list[Hit]) -> list[bool]:
         if not hits:

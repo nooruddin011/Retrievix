@@ -113,6 +113,17 @@ class HybridStore:
             if offset is None:
                 return out
 
+    def dense_vectors(self, limit: int) -> tuple[list[dict], list[list[float]]]:
+        """Up to ``limit`` passages with their meaning vectors."""
+        points, offset = [], None
+        while self.exists() and len(points) < limit:
+            page, offset = self.client.scroll(self.name, limit=min(256, limit - len(points)), offset=offset,
+                                              with_payload=True, with_vectors=[DENSE])
+            points += page
+            if offset is None:
+                break
+        return [{**(p.payload or {}), "id": str(p.id)} for p in points], [p.vector[DENSE] for p in points]
+
     # -- reads -----------------------------------------------------------------------------------
     @staticmethod
     def _hits(points, origin: str) -> list[Hit]:

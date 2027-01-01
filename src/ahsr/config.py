@@ -132,6 +132,10 @@ class Settings:
     llm_timeout_s: float = _f(_float, "LLM_TIMEOUT_S", 30.0, 1.0)
     max_rewrites: int = _f(_int, "MAX_REWRITES", 2, 0, 10)
     max_sub_queries: int = _f(_int, "MAX_SUB_QUERIES", 4, 1, 10)
+    history_path: str = _f(_str, "HISTORY_PATH", "data/history.db")
+    max_conversations: int = _f(_int, "MAX_CONVERSATIONS", 500, 1, 100_000)
+    answer_cache_size: int = _f(_int, "ANSWER_CACHE_SIZE", 200, 0, 10_000)
+    answer_cache_ttl_s: int = _f(_int, "ANSWER_CACHE_TTL_S", 86_400, 1)
     # tools
     github_repo: str = _f(_str, "GITHUB_REPO")
     github_token: str = _f(_str, "GITHUB_TOKEN")

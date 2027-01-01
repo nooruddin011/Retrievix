@@ -1,4 +1,4 @@
-// Preferences and history. localStorage may be unavailable (private mode, blocked): fall back to memory.
+// Preferences. localStorage may be unavailable (private mode, blocked): fall back to memory.
 const mem = new Map();
 const backend = (kind) => { try { const s = window[kind]; s.setItem("_t", "1"); s.removeItem("_t"); return s; } catch { return null; } };
 const local = backend("localStorage"), session = backend("sessionStorage");
@@ -14,8 +14,8 @@ function write(store, key, value) {
 export const prefs = {
   get theme() { return read(local, "hs.theme", "system"); },
   set theme(v) { write(local, "hs.theme", v); },
-  get mode() { return read(local, "hs.mode", "ask"); },
-  set mode(v) { write(local, "hs.mode", v); },
+  get glass() { return read(local, "hs.glass", "frosted"); },
+  set glass(v) { write(local, "hs.glass", v); },
   get demoDismissed() { return read(session, "hs.demo", false); },
   set demoDismissed(v) { write(session, "hs.demo", v); },
   // The API key lives in sessionStorage only: it disappears with the tab.
@@ -23,18 +23,16 @@ export const prefs = {
   set apiKey(v) { write(session, "hs.key", v); },
 };
 
-const HISTORY_MAX = 8;
-export const history = {
-  all() { return read(local, "hs.history", []); },
-  add(q, mode) {
-    const rest = this.all().filter((h) => !(h.q === q && h.mode === mode));
-    write(local, "hs.history", [{ q, mode, t: Date.now() }, ...rest].slice(0, HISTORY_MAX));
-  },
-  clear() { write(local, "hs.history", []); },
-};
+/** This browser's random name. Saved chats belong to it, so it is as private as a password. */
+export function clientId() {
+  let id = read(local, "hs.client", "");
+  if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join(""); write(local, "hs.client", id); }
+  return id;
+}
 
 export function applyTheme() {
   const t = prefs.theme;
+  document.documentElement.dataset.glass = prefs.glass;
   if (t === "system") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", t);
 }

@@ -1,7 +1,7 @@
 // Tiny DOM toolkit. Elements are built with createElement/createTextNode only, never innerHTML,
 // so untrusted text (documents, model output) can never become markup.
 const SVG_NS = "http://www.w3.org/2000/svg";
-const SVG_TAGS = new Set(["svg", "path", "circle", "rect", "g", "line", "polyline"]);
+const SVG_TAGS = new Set(["svg", "path", "circle", "rect", "g", "line", "polyline", "text"]);
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -58,6 +58,15 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   columns: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M9.2 5v14M14.8 5v14"/>',
   list: '<path d="M8 6.5h12M8 12h12M8 17.5h12M4 6.5h.01M4 12h.01M4 17.5h.01"/>',
+  home: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/>',
+  chat: '<path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
+  map: '<circle cx="6" cy="7" r="2.3"/><circle cx="18" cy="6" r="2.3"/><circle cx="12" cy="18" r="2.3"/><path d="M8.3 6.8l7.4-.6M7.1 9l3.8 7M17 8.1l-4 7.8"/>',
+  gear: '<path d="M4 7.5h9M19 7.5h1M4 16.5h1M11 16.5h9"/><circle cx="16" cy="7.5" r="2.6"/><circle cx="8" cy="16.5" r="2.6"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  minus: '<path d="M5 12h14"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M5 19.5h14"/>',
+  thumbUp: '<path d="M7.5 11l4-7.5c1.5 0 2.4 1 2.2 2.5L13.2 9.5h4.9a1.8 1.8 0 0 1 1.8 2.2l-1.3 6.4a2 2 0 0 1-2 1.6H7.5z"/><path d="M7.5 11H4.2v8.7h3.3"/>',
+  thumbDown: '<path d="M16.5 13l-4 7.5c-1.5 0-2.4-1-2.2-2.5l.5-3.5H5.9a1.8 1.8 0 0 1-1.8-2.2l1.3-6.4a2 2 0 0 1 2-1.6h9.1z"/><path d="M16.5 13h3.3V4.3h-3.3"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
 

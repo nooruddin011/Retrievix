@@ -10,3 +10,4 @@ data/train/
 tests/
 node_modules
 qdrant_data/
+data/history.db*

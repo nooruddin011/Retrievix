@@ -2,7 +2,9 @@
 
 Retrieval:   POST /search  /route          Agent:  POST /ask  /ask/stream (SSE)
 Library:     GET /documents, GET|PUT|DELETE /documents/{path}, POST /uploads, GET /uploads/{id}, POST /ingest
-Operations:  GET /health   POST /eval      UI:     GET /  (static, served from ahsr/web)
+Chats:       GET|DELETE /conversations, GET|PATCH|DELETE /conversations/{id}, POST /turns/{id}/rating
+Figures:     GET /insights   GET /map   POST /map/locate
+Operations:  GET /health /metrics  POST /eval    UI:     GET /  (static, served from ahsr/web)
 
 Every error is returned as ``{"error": {"code", "message", "request_id"}}``.
 """
@@ -22,7 +24,7 @@ from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -30,6 +32,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from ahsr import __version__
 from ahsr.config import get_settings
 from ahsr.errors import RateLimited, ServiceError, Unauthorized
+from ahsr.metrics import METRICS
 from ahsr.ratelimit import TokenBucketLimiter
 from ahsr.service import SearchService, get_service
 
@@ -101,6 +104,17 @@ class RouteRequest(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=20_000)
+    fresh: bool = Field(False, description="Write a new answer even if a saved one exists.")
+    conversation_id: str | None = Field(None, max_length=64, description=(
+        "/ask/stream only: 'new' or a conversation's id. Saves the exchange and allows follow-ups. Needs X-Client-Id."))
+
+
+class TitleBody(BaseModel):
+    title: str = Field(min_length=1, max_length=400)
+
+
+class RatingBody(BaseModel):
+    rating: Literal[-1, 0, 1]
 
 
 class DocumentBody(BaseModel):
@@ -144,12 +158,25 @@ async def _unhandled(request: Request, exc: Exception):
     return _error(request, 500, "internal_error", "Something went wrong on the server.")
 
 
+def _record(request: Request, status: int, seconds: float) -> None:
+    """Label by route template, never by raw path, so callers can't create unlimited series."""
+    path = getattr(request.scope.get("route"), "path", "") or "other"
+    method = request.method if request.method in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS") else "other"
+    METRICS.count("ahsr_http_requests_total", "HTTP requests.", method=method, path=path, status=str(status))
+    METRICS.observe("ahsr_http_request_seconds", "Time until a response starts.", seconds, path=path)
+
+
 @app.middleware("http")
 async def _middleware(request: Request, call_next):
     rid = _REQUEST_ID.sub("", request.headers.get("x-request-id", ""))[:64] or uuid.uuid4().hex[:12]
     request.state.request_id = rid
     t0 = time.perf_counter()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        _record(request, 500, time.perf_counter() - t0)
+        raise
+    _record(request, response.status_code, time.perf_counter() - t0)
     ctype = response.headers.get("content-type", "")
     response.headers["X-Request-Id"] = rid
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -158,6 +185,10 @@ async def _middleware(request: Request, call_next):
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if ctype.startswith("application/json"):
         response.headers["Cache-Control"] = "no-store"
+    elif ctype.startswith("font/") or request.url.path.startswith("/fonts/"):
+        response.headers["Cache-Control"] = "public, max-age=604800"
+    else:                                                # revalidate, so an update never mixes old and new UI files
+        response.headers.setdefault("Cache-Control", "no-cache")
     if ctype.startswith("text/html") and not request.url.path.startswith(_DOCS_PATHS):
         response.headers["Content-Security-Policy"] = _CSP
     log.info("%s %s -> %d %dms rid=%s", request.method, request.url.path, response.status_code,
@@ -170,6 +201,11 @@ async def _middleware(request: Request, call_next):
 def health(svc: SearchService = Depends(get_service)):
     info = svc.health()
     return JSONResponse(info, status_code=200 if info["status"] == "ok" else 503)
+
+
+@app.get("/metrics", tags=["operations"], dependencies=[guard(0.25)], response_class=PlainTextResponse)
+def metrics(svc: SearchService = Depends(get_service)):
+    return PlainTextResponse(svc.metrics(), media_type="text/plain; version=0.0.4")
 
 
 @app.get("/suggestions", tags=["retrieval"], dependencies=[guard(1)])
@@ -189,18 +225,68 @@ def search(req: SearchRequest, svc: SearchService = Depends(get_service)):
 
 @app.post("/ask", tags=["agent"], dependencies=[guard(5)])
 def ask(req: AskRequest, svc: SearchService = Depends(get_service)):
-    return svc.ask(req.question)
+    return svc.ask(req.question, req.fresh)
 
 
 @app.post("/ask/stream", tags=["agent"], dependencies=[guard(5)])
-def ask_stream(req: AskRequest, svc: SearchService = Depends(get_service)):
+def ask_stream(req: AskRequest, svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
     svc.clean_text(req.question, "question")             # fail fast with a proper 400, before streaming starts
+    stream = (svc.chat_events(req.question, x_client_id, req.conversation_id, req.fresh) if req.conversation_id
+              else svc.ask_events(req.question, req.fresh))
 
     def events():
-        for ev in svc.ask_events(req.question):
+        for ev in stream:
             yield svc.sse(ev)
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/conversations", tags=["chats"], dependencies=[guard(0.5)])
+def list_conversations(svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    return svc.conversations(x_client_id)
+
+
+@app.delete("/conversations", tags=["chats"], dependencies=[guard(1)])
+def clear_conversations(svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    return svc.delete_conversations(x_client_id)
+
+
+@app.get("/conversations/{cid}", tags=["chats"], dependencies=[guard(0.5)])
+def get_conversation(cid: str, svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    return svc.conversation(x_client_id, cid)
+
+
+@app.patch("/conversations/{cid}", tags=["chats"], dependencies=[guard(1)])
+def rename_conversation(cid: str, body: TitleBody, svc: SearchService = Depends(get_service),
+                        x_client_id: str | None = Header(default=None)):
+    return svc.rename_conversation(x_client_id, cid, body.title)
+
+
+@app.delete("/conversations/{cid}", tags=["chats"], dependencies=[guard(1)])
+def delete_conversation(cid: str, svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    return svc.delete_conversations(x_client_id, cid)
+
+
+@app.post("/turns/{turn_id}/rating", tags=["chats"], dependencies=[guard(0.5)])
+def rate_answer(turn_id: str, body: RatingBody, svc: SearchService = Depends(get_service),
+                x_client_id: str | None = Header(default=None)):
+    return svc.rate(x_client_id, turn_id, body.rating)
+
+
+@app.get("/insights", tags=["figures"], dependencies=[guard(1)])
+def insights(days: int = Query(30, ge=1, le=365), svc: SearchService = Depends(get_service),
+             x_client_id: str | None = Header(default=None)):
+    return svc.insights(x_client_id, days)
+
+
+@app.get("/map", tags=["figures"], dependencies=[guard(2)])
+def knowledge_map(svc: SearchService = Depends(get_service)):
+    return svc.knowledge_map()
+
+
+@app.post("/map/locate", tags=["figures"], dependencies=[guard(1)])
+def locate(req: RouteRequest, svc: SearchService = Depends(get_service)):
+    return svc.locate(req.query)
 
 
 @app.get("/documents", tags=["library"], dependencies=[guard(1)])

@@ -40,6 +40,7 @@ def main() -> int:
         env.update({
             "AHSR_SKIP_DOTENV": "1",
             "ENCODER_BACKEND": "hash",
+            "HISTORY_PATH": ":memory:",
             "QDRANT_URL": ":memory:",
             "DOCS_DIR": str(docs),
             "AUTO_INGEST": "1",

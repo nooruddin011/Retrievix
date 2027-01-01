@@ -11,7 +11,7 @@ _DOCS = pathlib.Path(tempfile.mkdtemp(prefix="ahsr-docs-")) / "docs"
 shutil.copytree(ROOT / "data" / "docs", _DOCS)
 os.environ.update({"ENCODER_BACKEND": "hash", "QDRANT_URL": ":memory:", "GROQ_API_KEY": "", "GEMINI_API_KEY": "",
                    "GITHUB_REPO": "", "CODE_ROOT": "", "API_KEY": "", "READ_ONLY": "0",
-                   "AHSR_SKIP_DOTENV": "1", "RATE_LIMIT_PER_MIN": "100000",
+                   "AHSR_SKIP_DOTENV": "1", "HISTORY_PATH": ":memory:", "RATE_LIMIT_PER_MIN": "100000",
                    "DOCS_DIR": str(_DOCS), "EVAL_FILE": str(ROOT / "data" / "eval" / "queries.jsonl")})
 
 

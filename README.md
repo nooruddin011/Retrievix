@@ -9,7 +9,7 @@
 [![CI](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml/badge.svg)](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
-[![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-5b6ee1)](CHANGELOG.md)
+[![Version 0.5.0](https://img.shields.io/badge/version-0.5.0-5b6ee1)](CHANGELOG.md)
 
 [Features](#features) ·
 [Installation](#installation) ·
@@ -19,7 +19,7 @@
 [API](#api) ·
 [Development](#development)
 
-<img src="docs/img/ask.png" width="860" alt="Retrievix answering a two-part question with numbered citations and a list of sources">
+<img src="docs/img/chat.png" width="860" alt="A Retrievix chat answering a two-part question with numbered citations">
 
 </div>
 
@@ -37,10 +37,15 @@ an API key, Retrievix quotes the matching passages instead.
 | Feature | What it does |
 |---|---|
 | **Hybrid search** | Combines dense (meaning) and learned sparse (exact term) retrieval, with weights chosen per query |
+| **Chat with follow-ups** | Conversations are saved and searchable from any screen; "how do I fix it?" keeps the topic |
 | **Cited answers** | Every answer links to its sources, down to the PDF page or CSV row |
 | **Agent workflow** | Splits complex questions, grades results, rewrites failed queries, and can fall back to code or GitHub issue search |
 | **Document library** | Upload PDF, Word, CSV, text and Markdown files, with progress and duplicate detection |
 | **Free answer models** | Tries Groq, then Gemini, then quotes your documents, so a used-up quota never blocks a question |
+| **Saved answers** | A repeated question reuses its answer until your documents change, so it costs no quota |
+| **Knowledge map** | Plots every passage by meaning and shows where a question lands |
+| **Insights** | Shows usage, answer ratings, and the questions your documents could not answer |
+| **Liquid glass interface** | Beige and matte black themes, desktop and phone layouts, adjustable glass, and a command palette |
 | **Transparent results** | A live balance bar and a side-by-side view show what each search engine contributed |
 | **Built-in evaluation** | Measures each retrieval method on your own labelled queries |
 | **Trainable** | Includes scripts to fine-tune the router and both retrieval models |
@@ -169,7 +174,9 @@ This builds and starts the app and a Qdrant server; then open **http://localhost
 minutes. Afterwards, no terminal is needed: in Docker Desktop, open **Containers** and use the start and stop buttons
 next to **retrievix-app**.
 
-Documents stay in `./data`, model weights in `./models` and the index in a Docker volume, so they survive restarts. Run
+If another project already uses port 8000, set `RETRIEVIX_PORT` in `.env`.
+
+Documents stay in `./data`, model weights in `./models`, and the index and chats in Docker volumes, so they survive restarts. Run
 the build command again after changing the code. The app is reachable only from your own computer by default.
 
 </details>
@@ -177,18 +184,23 @@ the build command again after changing the code. The app is reachable only from 
 ## Usage
 
 1. **Add documents.** Open **Library** and drop in your files, or place them in `data/docs` before starting the app.
-2. **Ask or search.** **Ask** writes a cited answer. **Search** lists the matching passages.
-3. **See why.** Open **Side by side** to compare meaning-only, exact-only and combined results.
-4. **Measure.** Run **Evaluate** to score each method on labelled queries.
+2. **Ask in Chat.** You get a cited answer and can follow up. Use thumbs up or down to rate it.
+3. **Search.** List the matching passages, or open **Side by side** to compare meaning-only, exact-only and combined results.
+4. **Explore.** **Knowledge map** shows how your documents relate. **Insights** lists what is missing from them.
+5. **Measure.** Run **Evaluate** to score each method on labelled queries.
 
-| Search as you type | Side-by-side comparison |
+| Home | Home, matte black |
 |:---:|:---:|
-| ![Home page with the live routing balance bar](docs/img/home.png) | ![Meaning, exact and fused results next to each other](docs/img/compare.png) |
+| ![Home with the question box, figures and recent chats](docs/img/home.png) | ![The same page in the matte black theme](docs/img/home-dark.png) |
+| **Knowledge map** | **Insights** |
+| ![Map of passages with a question placed among them](docs/img/map.png) | ![Usage figures, a daily chart and most used documents](docs/img/insights.png) |
+| **Side-by-side search** | **Chat, matte black** |
+| ![Meaning, exact and fused results next to each other](docs/img/compare.png) | ![A cited answer in the matte black theme](docs/img/chat-dark.png) |
 | **Document library** | **Evaluation** |
 | ![Library page showing a document split into passages](docs/img/library.png) | ![Evaluation table comparing retrieval methods](docs/img/evaluate.png) |
 
-**Shortcuts:** <kbd>/</kbd> focuses search, <kbd>Enter</kbd> runs, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line,
-<kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>Enter</kbd> runs in the other mode. Light and dark themes are included.
+**Shortcuts:** <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd> opens the command palette, <kbd>/</kbd> focuses the question box,
+<kbd>Enter</kbd> sends and <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. Change the theme and glass in **Settings**.
 
 ### Supported files
 
@@ -259,6 +271,8 @@ Settings are read from `.env`; real environment variables take precedence. The m
 | `QDRANT_URL` | `path:./qdrant_data` | On-disk index, `:memory:`, or a server URL |
 | `DOCS_DIR` | `data/docs` | Folder that holds your documents |
 | `DENSE_MODEL`, `SPARSE_MODEL`, `ROUTER_MODEL` | see above | Swap in other or fine-tuned models |
+| `ANSWER_CACHE_SIZE`, `ANSWER_CACHE_TTL_S` | `200`, one day | How many written answers to keep in memory, and for how long |
+| `HISTORY_PATH`, `MAX_CONVERSATIONS` | `data/history.db`, `500` | Where chats are saved (empty turns saving off), and how many to keep per browser |
 | `ENCODE_BATCH_SIZE`, `TORCH_THREADS` | `4`, automatic | Lower them to use less memory and CPU |
 | `API_KEY` | empty | Require a key to use the app |
 | `READ_ONLY` | `0` | `1` disables uploads, edits, deletes and re-indexing |
@@ -282,8 +296,13 @@ curl -X POST http://localhost:8000/search \
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /ask` | Full agent: answer, citations, sub-questions and trace |
-| `POST /ask/stream` | The same, as server-sent events |
+| `POST /ask` | Full agent: answer, citations, sub-questions and trace. `"fresh": true` skips a saved answer |
+| `POST /ask/stream` | The same, as server-sent events. Add `"conversation_id": "new"`, or an existing id, to save the exchange and follow up |
+| `GET`, `DELETE /conversations` | List or delete all of your chats |
+| `GET`, `PATCH`, `DELETE /conversations/{id}` | Open, rename or delete one chat |
+| `POST /turns/{id}/rating` | Rate an answer: `1`, `0` or `-1` |
+| `GET /insights?days=30` | Usage, ratings and unanswered questions |
+| `GET /map`, `POST /map/locate` | Passage positions, and where a query lands among them |
 | `POST /search` | Retrieval only. `mode`: `hybrid`, `hybrid_flat`, `hybrid_server`, `dense` or `sparse` |
 | `POST /route` | The router's decision for a query |
 | `GET /suggestions` | Example queries drawn from your documents |
@@ -294,6 +313,9 @@ curl -X POST http://localhost:8000/search \
 | `POST /ingest?full=false` | Sync the index with `DOCS_DIR` |
 | `POST /eval` | Run the labelled queries |
 | `GET /health` | Status, counts and active models |
+| `GET /metrics` | Request, latency and answer counts in Prometheus format |
+
+Chats belong to the `X-Client-Id` header, a random id the web UI creates for each browser.
 
 Errors have the form `{"error": {"code", "message", "request_id"}}`.
 
@@ -301,7 +323,8 @@ Errors have the form `{"error": {"code", "message", "request_id"}}`.
 
 ## Security
 
-- **Access:** set `API_KEY` to require an `X-API-Key` header on everything except `/health` and the static UI.
+- **Access:** set `API_KEY` to require an `X-API-Key` header on everything, including `/metrics`, except `/health` and the static UI.
+- **Chats:** questions and answers are stored unencrypted in a local SQLite file, separated by browser. Whoever runs the server can read them.
 - **Limits:** requests are rate-limited per client, and query, document and upload sizes are capped.
 - **Files:** paths and file contents are validated, and writes are atomic.
 - **Browser:** a strict Content Security Policy applies, and document text is never inserted as raw HTML.
@@ -309,7 +332,7 @@ Errors have the form `{"error": {"code", "message", "request_id"}}`.
 
 > [!WARNING]
 > Set `API_KEY` before exposing the app to a network. Without it, anyone who can reach the app can edit your documents.
-> Add persistent storage at `/app/data` if you deploy the container, or set `READ_ONLY=1`.
+> Add persistent storage at `/app/data` and `/app/state` if you deploy the container, or set `READ_ONLY=1`.
 
 ## Development
 
@@ -362,6 +385,8 @@ src/ahsr/
 ├── tools/        code and GitHub issue search
 ├── training/     data synthesis and fine-tuning
 ├── web/          UI: HTML, CSS and JavaScript modules, no build step
+├── history.py    saved chats, ratings and insights (SQLite)
+├── knowledge_map.py  passage positions for the map
 └── service.py    application layer used by the API
 tests/            Python and UI tests
 scripts/          HTTP smoke test
@@ -372,7 +397,7 @@ data/             sample documents and evaluation queries
 
 ## Project status
 
-Version 0.3.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
+Version 0.5.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
 real models, both directly and in Docker Desktop.
 
 Not yet verified: live Groq and Gemini answers, and search quality on a large real-world collection.
@@ -382,5 +407,5 @@ documents are too few to draw conclusions from. See [`PROJECT_STATUS.md`](PROJEC
 
 ## License
 
-Released under the [MIT License](LICENSE). Bundled fonts: Bitter and DM Sans (SIL Open Font License) and DejaVu Sans Mono
+Released under the [MIT License](LICENSE). Bundled fonts: DM Sans and Bitter (SIL Open Font License) and DejaVu Sans Mono
 (Bitstream Vera license).

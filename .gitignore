@@ -9,3 +9,4 @@ data/train/
 node_modules/
 .DS_Store
 /qdrant_data/
+/data/history.db*

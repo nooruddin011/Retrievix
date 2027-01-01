@@ -205,13 +205,14 @@ export function LibraryView(ctx) {
 
   return {
     el,
-    async show({ rest }) {
+    async show({ rest, upload: pick }) {
       document.title = `Library · ${ctx.health().app_name || "Retrievix"}`;
       el.dataset.reading = rest ? "true" : "false";
       if (!data) mount(listEl, skeleton(5));
       selected = rest || "";
       await refresh();
       if (rest) open(rest);
+      if (pick) { history.replaceState(null, "", "#/library"); if (!readOnly()) fileInput.click(); }
     },
     hide() { selected = ""; clearTimeout(pollTimer); },
   };

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.0 (2027-01-01)
+
+**Added**
+- Chat: saved conversations with rename, delete and export, follow-up questions, answer ratings and suggested next topics.
+- Home, Knowledge map, Insights and Settings screens, and a command palette (Ctrl+K).
+- Matte black and beige themes, a glass sidebar on desktop, a tab bar on phones, and clear, frosted or solid glass.
+- API: `/conversations`, `/turns/{id}/rating`, `/insights`, `/map`, `/map/locate`, and `conversation_id` on `/ask/stream`.
+- `HISTORY_PATH` and `MAX_CONVERSATIONS`. Chats are kept in SQLite, separately for each browser; Docker stores them in a new volume.
+
+**Changed**
+- Asking moved from the Search page to Chat. Old links still open the right screen.
+
+## 0.4.0 (2027-01-01)
+
+**Added**
+- Liquid glass interface in light and dark. Chromium browsers also bend the page behind the app bar. Solid surfaces are used
+  when the system asks for reduced transparency.
+- Model-written answers are saved in memory and reused until a document changes or a day passes. "Write again", or
+  `"fresh": true` in the API, asks for a new one. Quoted answers are never saved.
+- `GET /metrics` in Prometheus format. Labels never contain queries or file names.
+- Docker: `RETRIEVIX_PORT`, support for a host-assigned `PORT`, memory and log limits, and dropped privileges.
+
+**Changed**
+- The Docker image installs the exact versions in `constraints.txt`, and code changes no longer reinstall dependencies.
+- Compose uses Qdrant 1.21 to match its client. The index moves to a new volume and is rebuilt from your files once.
+
+**Fixed**
+- UI files had no caching rules, so a browser could mix old and new files after an update.
+- A long recent question made the home page wider than a phone screen, and the status panel stayed open after navigation.
+
 ## 0.3.0 (2026-12-31)
 
 **Added**

@@ -6,6 +6,12 @@ import { describeRoute } from "../../src/ahsr/web/js/ui/balance.js";
 import { answerStatus, writerLabel } from "../../src/ahsr/web/js/writer.js";
 import { queryTerms, splitByTerms } from "../../src/ahsr/web/js/terms.js";
 
+import { niceMax, perDay } from "../../src/ahsr/web/js/ui/charts.js";
+import { project } from "../../src/ahsr/web/js/ui/mapcanvas.js";
+
+import { score } from "../../src/ahsr/web/js/ui/palette.js";
+import { nextTopics, withoutEcho } from "../../src/ahsr/web/js/views/chat.js";
+
 const types = (nodes) => nodes.map((n) => n.t);
 
 test("blocks: headings, paragraphs, hr, fenced code keeps # lines intact", () => {
@@ -127,4 +133,38 @@ test("status panel shows the model in use and what is left", () => {
 test("the routing note only mentions an identifier when there is one", () => {
   assert.equal(describeRoute({ label: "mixed", reasons: ["cli_flag"] }), "Mixes a CLI flag with plain language. Weighing both.");
   assert.doesNotMatch(describeRoute({ label: "mixed", reasons: [] }), /identifier/);
+});
+
+test("charts: questions land on their local day and empty days stay", () => {
+  const now = new Date(2027, 2, 29, 15).getTime(), at = (d, hr) => new Date(2027, 2, d, hr).getTime() / 1000;
+  const days = perDay([at(29, 0), at(29, 14), at(27, 23), at(1, 12)], 3, now);
+  assert.deepEqual(days.map((d) => d.n), [1, 0, 2]);
+  assert.equal(perDay([], 90, now).length, 90);
+});
+
+test("charts: the axis ends on a round number with at most four steps", () => {
+  for (const [max, top] of [[1, 1], [3, 3], [7, 8], [18, 20], [37, 40], [130, 150]]) {
+    const a = niceMax(max);
+    assert.equal(a.max, top); assert.ok(a.max / a.step <= 4);
+  }
+});
+
+test("map: the centre stays put when zooming and y points up", () => {
+  assert.deepEqual(project(0, 0, 400, 300, { zoom: 3 }), [200, 150]);
+  assert.ok(project(0, 1, 400, 300)[1] < 150);
+});
+
+test("palette: every word must match and word starts rank higher", () => {
+  assert.equal(score("Billing and Subscriptions", "bil zebra"), 0);
+  assert.ok(score("Billing and Subscriptions", "sub") > score("Resubmit", "sub"));
+});
+
+test("chat: suggested topics skip page numbers, doubts and what was just asked", () => {
+  const c = (section, low_confidence = false) => ({ section, low_confidence });
+  assert.deepEqual(nextTopics([c("Auth > Rotating API tokens"), c("Auth > Token scopes"), c("Report > Page 3"), c("X > Doubtful", true)], "how do I rotate API tokens"), ["Token scopes", "Report"]);
+});
+
+test("chat: a single quoted answer doesn't repeat the question as its title", () => {
+  assert.equal(withoutEcho("### a\n- text", [{ sub_query: "a" }]), "- text");
+  assert.equal(withoutEcho("### a\n- text", [{ sub_query: "a" }, { sub_query: "b" }]), "### a\n- text");
 });

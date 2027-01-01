@@ -18,7 +18,7 @@ export function createSources(terms) {
       const [ic, label] = ORIGIN[c.origin] || [null, null];
       const isUrl = /^https?:\/\//.test(c.source);
       const file = isUrl ? h("a", { href: c.source, target: "_blank", rel: "noopener noreferrer", class: "src-file" }, c.source.replace(/^https?:\/\//, "")) : h("span", { class: "src-file" }, c.source);
-      const li = h("li", { class: `src${c.low_confidence ? " low" : ""}`, id: `src-${c.n}`, tabindex: "-1" },
+      const li = h("li", { class: `src${c.low_confidence ? " low" : ""}`, tabindex: "-1" },
         h("span", { class: "src-n" }, c.n),
         h("div", { class: "src-main" },
           h("div", { class: "src-head" }, h("span", { class: "src-title" }, c.section ? crumbs(c.section) : c.title),

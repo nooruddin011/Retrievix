@@ -1,4 +1,4 @@
-import { prefs } from "./state.js";
+import { clientId, prefs } from "./state.js";
 
 export class ApiError extends Error {
   constructor(status, code, message, retryAfter = 0) { super(message); this.status = status; this.code = code; this.retryAfter = retryAfter; }
@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 function headers(json) {
-  const h = {};
+  const h = { "X-Client-Id": clientId() };
   if (json) h["Content-Type"] = "application/json";
   if (prefs.apiKey) h["X-API-Key"] = prefs.apiKey;
   return h;
@@ -78,15 +78,24 @@ export const api = {
       xhr.send(file);
     });
   },
+  chats: (o) => request("GET", "/conversations", undefined, o),
+  chat: (id, o) => request("GET", `/conversations/${encodeURIComponent(id)}`, undefined, o),
+  renameChat: (id, title, o) => request("PATCH", `/conversations/${encodeURIComponent(id)}`, { title }, o),
+  deleteChat: (id, o) => request("DELETE", `/conversations/${encodeURIComponent(id)}`, undefined, o),
+  deleteChats: (o) => request("DELETE", "/conversations", undefined, o),
+  rate: (turnId, rating, o) => request("POST", `/turns/${encodeURIComponent(turnId)}/rating`, { rating }, o),
+  insights: (days = 30, o) => request("GET", `/insights?days=${days}`, undefined, o),
+  map: (o) => request("GET", "/map", undefined, o),
+  locate: (query, o) => request("POST", "/map/locate", { query }, o),
   deleteDocument: (path, o) => request("DELETE", docUrl(path), undefined, o),
   reindex: (full = false, o) => request("POST", `/ingest?full=${full}`, undefined, { timeout: 300000, ...o }),
   evaluate: (k = 5, o) => request("POST", "/eval", { k }, { timeout: 300000, ...o }),
 
   /** Server-sent events over fetch (EventSource can neither POST nor send the API-key header). */
-  async askStream(question, handlers, signal) {
+  async askStream(body, handlers, signal) {
     let res;
     try {
-      res = await fetch("/ask/stream", { method: "POST", headers: headers(true), body: JSON.stringify({ question }), signal });
+      res = await fetch("/ask/stream", { method: "POST", headers: headers(true), body: JSON.stringify(body), signal });
     } catch (e) {
       if (signal?.aborted) return;
       throw new ApiError(0, "network", "Can’t reach the server.");
