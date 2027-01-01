@@ -1,3 +1,5 @@
+name: retrievix-app                        # the group shown in Docker Desktop; its play button starts everything
+
 services:
   qdrant:
     image: qdrant/qdrant:v1.12.4          # pinned: the Query API used for hybrid search needs >= 1.10
@@ -14,13 +16,12 @@ services:
     environment:
       QDRANT_URL: http://qdrant:6333
       QDRANT_WAIT_S: "60"                  # the API waits for Qdrant instead of crashing at start-up
-    ports: ["8000:8000"]
+      MODEL_CACHE_DIR: models/hf-cache     # shared with a non-Docker run, so weights download only once
+    ports: ["127.0.0.1:8000:8000"]        # this computer only; set API_KEY in .env before opening it up
     depends_on: [qdrant]
     volumes:
-      - hf_cache:/models/hf                # cache downloaded HF weights across restarts
-      - ./models:/app/models               # your fine-tuned dense/sparse/router checkpoints
+      - ./models:/app/models               # downloaded weights and your fine-tuned checkpoints
       - ./data:/app/data                   # documents (uploads from the UI are written here)
 
 volumes:
   qdrant_data:
-  hf_cache:

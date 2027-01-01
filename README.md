@@ -165,7 +165,12 @@ This mode is for demos and tests. It does not reflect real search quality, and t
 docker compose up --build -d
 ```
 
-This starts the app and a Qdrant server. The Docker setup has not been tested with version 0.3.0.
+This builds and starts the app and a Qdrant server; then open **http://localhost:8000**. The first build takes several
+minutes. Afterwards, no terminal is needed: in Docker Desktop, open **Containers** and use the start and stop buttons
+next to **retrievix-app**.
+
+Documents stay in `./data`, model weights in `./models` and the index in a Docker volume, so they survive restarts. Run
+the build command again after changing the code. The app is reachable only from your own computer by default.
 
 </details>
 
@@ -368,9 +373,9 @@ data/             sample documents and evaluation queries
 ## Project status
 
 Version 0.3.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
-real models.
+real models, both directly and in Docker Desktop.
 
-Not yet verified: live Groq and Gemini answers, the Docker setup, and search quality on a large real-world collection.
+Not yet verified: live Groq and Gemini answers, and search quality on a large real-world collection.
 On the 18 bundled sample queries, combined search scores 0.97 MRR (mean reciprocal rank; 1.0 is perfect), but five short
 documents are too few to draw conclusions from. See [`PROJECT_STATUS.md`](PROJECT_STATUS.md) and
 [`CHANGELOG.md`](CHANGELOG.md) for details.

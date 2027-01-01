@@ -57,9 +57,9 @@ node --test tests/web/pure.test.mjs
 - [x] 4. Uploads: PDF, DOCX, TXT, CSV with page/row numbers, duplicate detection, progress, 20 MB limit, safe across re-index
 - [x] 5. Small models: lazy loading, thread cap, measured memory and speed
 - [x] 6. Router training on CPU; adopt only if it beats the heuristic on held-out queries
-- [x] 7. Testing: full suite, smoke, browser check. **Docker still untested: the daemon was not running**
+- [x] 7. Testing: full suite, smoke, browser check. Docker verified 2027-01-01. The Compose project is `retrievix-app`, because the old draft owns `retrievix`
 - [x] 8. Handover: README, CHANGELOG, status, commit message
 
-Still open: live Groq/Gemini check once the user adds keys to `.env`; Docker build; evaluation on the user's own documents.
+Still open: live Groq/Gemini check once the user adds keys to `.env`; evaluation on the user's own documents.
 
 Left out on purpose: React frontend, landing page, multi-user workspaces.

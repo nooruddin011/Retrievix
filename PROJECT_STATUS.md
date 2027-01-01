@@ -15,13 +15,12 @@ The approved plan in `AGENTS.md` is implemented. Commits and pushes are left to 
 | Router training | 37 s on CPU; 60/60 held-out against 53/60 for the rules | Queries and templates share an author. Opt in with `ROUTER_MODEL=models/router` |
 | Dense and sparse training | Three-step run only; checkpoints load | Not a useful fine-tune |
 | On-disk Qdrant without Docker | Verified | 4 parallel questions, restart with 0 passages re-embedded |
-| Docker | **Not verified** | Daemon not running |
+| Docker | Verified 2027-01-01 | Built and run in Docker Desktop: search, ask, upload, and stop/start with the index kept. About 0.5 GB for both containers shortly after a restart |
 | GitHub Actions | Passed on `b761e9c` | Linux, Python 3.10 and 3.12, plus the UI checks. Earlier runs failed |
 
 The 2 GiB free-memory rule used earlier is no longer needed for the default models: they were measured well below it.
 
-Next: add keys to `.env` and check one live answer from each provider, build the Docker
-image, then evaluate on real documents.
+Next: add keys to `.env` and check one live answer from each provider, then evaluate on real documents.
 
 ---
 
