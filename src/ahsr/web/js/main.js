@@ -71,7 +71,7 @@ function openMore() {
 }
 function showPalette() {
   openPalette({ chats: chats.items, pages: PAGES.map(([key, label]) => ({ label, run: () => { location.hash = buildHash(key); } })),
-    actions: [{ label: "New chat", run: () => { location.hash = "#/chat?new=1"; } }, { label: "Upload documents", run: () => { location.hash = "#/library?upload=1"; } }, { label: "Write a note", run: () => { location.hash = "#/library?write=1"; } },
+    actions: [{ label: "New chat", run: () => { location.hash = "#/chat?new=1"; } }, { label: "Upload documents", run: () => { location.hash = "#/library?upload=1"; } }, { label: "Add a web page", run: () => { location.hash = "#/library?link=1"; } }, { label: "Write a note", run: () => { location.hash = "#/library?write=1"; } },
       { label: resolvedTheme() === "dark" ? "Use the beige theme" : "Use the matte black theme", run: toggleTheme }, { label: "Change colours and glass", run: () => { location.hash = "#/settings"; } }, { label: "Change answer length", run: () => { location.hash = "#/settings/answers"; } }] });
 }
 

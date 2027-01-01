@@ -1,0 +1,22 @@
+# A read-only demo you can show to other people: one container, the bundled sample documents, nothing to log in to.
+# Try it here:  docker compose -f docker-compose.demo.yml up --build -d   then open http://localhost:8010
+# On a host:    deploy the Dockerfile with the same environment values. It needs about 1 GB of memory (2 GB to be safe).
+name: retrievix-demo
+
+services:
+  demo:
+    build: .
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    environment:                           # .env is not read on purpose, so your keys can't end up in a public demo
+      READ_ONLY: "1"                       # no uploads, links, edits, deletes or re-indexing
+      QDRANT_URL: ":memory:"               # no second service; the samples are indexed again at each start
+      HISTORY_PATH: state/history.db       # visitors only see their own chats
+      MAX_CONVERSATIONS: "20"
+      RATE_LIMIT_PER_MIN: "60"
+      # TRUST_PROXY: "1"                   # turn on behind a host's proxy, or all visitors share one rate limit
+      # GROQ_API_KEY: set this in the host's secret settings for written answers. Visitors then use up your free quota.
+    ports: ["127.0.0.1:8010:8000"]

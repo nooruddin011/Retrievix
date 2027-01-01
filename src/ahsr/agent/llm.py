@@ -24,12 +24,29 @@ _STOP = {"the", "a", "an", "and", "or", "to", "of", "in", "on", "for", "is", "ar
 _FENCED = re.compile(r"```.*?```", re.S)
 
 
-def _snippet(text: str, limit: int = 320) -> str:
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
+
+
+def _from_best_sentence(prose: str, limit: int, query: str) -> str:
+    """Drop the start of a long passage when the sentence that shares most words with the question comes later."""
+    terms = {t[:5] for t in re.findall(r"[a-z0-9]+", query.lower()) if t not in _STOP and len(t) > 2}
+    starts = [0, *(m.end() for m in _SENTENCE.finditer(prose))]
+    best, most = 0, 0
+    for start, end in zip(starts, [*starts[1:], len(prose)]):
+        found = len(terms & {w[:5] for w in re.findall(r"[a-z0-9]+", prose[start:end].lower())})
+        if found > most:
+            best, most, stop = start, found, end
+    return prose[best:] if best and stop > limit else prose
+
+
+def _snippet(text: str, limit: int = 320, query: str = "") -> str:
     """One readable sentence or two from a passage: prose first, never cut mid-word or mid-markup."""
     prose = " ".join(_FENCED.sub(" ", text).split())
     if not prose:                                           # code-only passage: show its first line
         first = next((ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith(("```", "~~~"))), "")
         return f"`{first[:limit]}`" if first else ""
+    if query and len(prose) > limit:
+        prose = _from_best_sentence(prose, limit, query)
     if len(prose) > limit:
         cut = prose[:limit]
         end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
@@ -135,7 +152,7 @@ class OfflineLLM(LLM):
             if all(e.get("low_confidence") for e in ev):
                 out.append("_Nothing was confirmed as relevant. These are the closest matches:_")
             for e in ev[:count]:
-                out.append(f"- {_snippet(e['text'], limit)} [{e['n']}]")
+                out.append(f"- {_snippet(e['text'], limit, r['sub_query'])} [{e['n']}]")
             out.append("")
         return "\n".join(out).strip()
 

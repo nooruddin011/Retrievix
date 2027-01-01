@@ -1,10 +1,11 @@
 """FastAPI adapter over ``SearchService``.
 
 Retrieval:   POST /search  /route          Agent:  POST /ask  /ask/stream (SSE)
-Library:     GET /documents, GET|PUT|DELETE /documents/{path}, POST /uploads, GET /uploads/{id}, POST /ingest
+Library:     GET /documents, GET|PUT|DELETE /documents/{path}, POST /documents/move /uploads /links /ingest, GET /uploads/{id} /source
 Chats:       GET|DELETE /conversations, GET|PATCH|DELETE /conversations/{id}, POST /turns/{id}/rating
 Figures:     GET /insights   GET /map   POST /map/locate
-Operations:  GET /health /metrics  POST /eval /warmup    UI:  GET /  (static, served from ahsr/web)
+Testing:     GET|POST /tests, DELETE /tests/{id}, POST /eval
+Operations:  GET /health /metrics  POST /warmup    UI:  GET /  (static, served from ahsr/web)
 
 Every error is returned as ``{"error": {"code", "message", "request_id"}}``.
 """
@@ -92,11 +93,14 @@ def guard(cost: float = 1.0):
 
 
 # ------------------------------------------------------------------------------------- schemas ----
+_SCOPE = "Only look in these documents, or in a collection: 'Physics/'. Empty: everywhere."
+
+
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=20_000)
     top_k: int = Field(5, ge=1, le=50)
     mode: Literal["hybrid", "hybrid_flat", "hybrid_server", "dense", "sparse"] = "hybrid"
-    sources: list[str] = Field([], max_length=50, description="Only look in these documents. Empty: everywhere.")
+    sources: list[str] = Field([], max_length=50, description=_SCOPE)
 
 
 class RouteRequest(BaseModel):
@@ -107,7 +111,7 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=20_000)
     fresh: bool = Field(False, description="Write a new answer even if a saved one exists.")
     length: Literal["short", "normal", "detailed"] = "normal"
-    sources: list[str] = Field([], max_length=50, description="Only look in these documents. Empty: everywhere.")
+    sources: list[str] = Field([], max_length=50, description=_SCOPE)
     conversation_id: str | None = Field(None, max_length=64, description=(
         "/ask/stream only: 'new' or a conversation's id. Saves the exchange and allows follow-ups. Needs X-Client-Id."))
 
@@ -127,6 +131,22 @@ class DocumentBody(BaseModel):
 
 class EvalRequest(BaseModel):
     k: int = Field(5, ge=1, le=20)
+    set: Literal["samples", "mine"] = Field("samples", description="'mine' uses the questions saved by this X-Client-Id.")
+
+
+class TestBody(BaseModel):
+    question: str = Field(min_length=1, max_length=20_000)
+    relevant: list[str] = Field(min_length=1, max_length=10, description="Documents that hold the answer.")
+
+
+class MoveBody(BaseModel):
+    path: str = Field(min_length=1, max_length=400)
+    collection: str = Field("", max_length=80, description="Empty: take it out of its collection.")
+
+
+class LinkBody(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+    collection: str = Field("", max_length=80)
 
 
 # ------------------------------------------------------------------------------------ plumbing ----
@@ -327,14 +347,32 @@ def delete_document(path: str, svc: SearchService = Depends(get_service)):
     return svc.delete_document(path)
 
 
+@app.post("/documents/move", tags=["library"], dependencies=[guard(5)])
+def move_document(body: MoveBody, svc: SearchService = Depends(get_service)):
+    return svc.move_document(body.path, body.collection)
+
+
+@app.get("/source", tags=["library"], dependencies=[guard(1)])
+def source(path: str = Query(min_length=1, max_length=400), passage: str = Query("", max_length=64),
+           page: int | None = Query(None, ge=1), svc: SearchService = Depends(get_service)):
+    """A document around one passage. For a PDF: the page as an image, and where the passage is on it."""
+    return svc.source(path, passage, page)
+
+
+@app.post("/links", tags=["library"], status_code=202, dependencies=[guard(5)])
+def add_link(body: LinkBody, svc: SearchService = Depends(get_service)):
+    out = svc.add_link(body.url, body.collection)
+    return JSONResponse(out, status_code=200 if out["duplicate"] else 202)
+
+
 @app.post("/uploads", tags=["library"], status_code=202, dependencies=[guard(5)], openapi_extra={
     "requestBody": {"required": True, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
 async def upload(request: Request, name: str = Query(min_length=1, max_length=400), replace: bool = False,
-                 svc: SearchService = Depends(get_service)):
+                 collection: str = Query("", max_length=80), svc: SearchService = Depends(get_service)):
     """The request body is the file itself. Reading it here, after the guard, means a caller without a key
     or over the size limit is refused before the body is stored."""
     declared = request.headers.get("content-length", "")
-    rel = await run_in_threadpool(svc.begin_upload, name, replace, int(declared) if declared.isdigit() else None)
+    rel = await run_in_threadpool(svc.begin_upload, name, replace, int(declared) if declared.isdigit() else None, collection)
     receiver = await run_in_threadpool(svc.open_upload)
     try:
         async for block in request.stream():
@@ -358,8 +396,24 @@ def ingest(full: bool = False, svc: SearchService = Depends(get_service)):
 
 
 @app.post("/eval", tags=["operations"], dependencies=[guard(20)])
-def evaluate(req: EvalRequest | None = None, svc: SearchService = Depends(get_service)):
-    return svc.evaluate(req.k if req else 5)
+def evaluate(req: EvalRequest | None = None, svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    req = req or EvalRequest()
+    return svc.evaluate(req.k, req.set, x_client_id)
+
+
+@app.get("/tests", tags=["operations"], dependencies=[guard(0.5)])
+def list_tests(svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    return svc.tests(x_client_id)
+
+
+@app.post("/tests", tags=["operations"], dependencies=[guard(1)])
+def save_test(body: TestBody, svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    return svc.save_test(x_client_id, body.question, body.relevant)
+
+
+@app.delete("/tests/{test_id}", tags=["operations"], dependencies=[guard(1)])
+def delete_test(test_id: str, svc: SearchService = Depends(get_service), x_client_id: str | None = Header(default=None)):
+    return svc.delete_test(x_client_id, test_id)
 
 
 # UI: mounted last so it never shadows an API route.

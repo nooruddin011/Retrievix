@@ -124,6 +124,29 @@ class HybridStore:
                 break
         return [{**(p.payload or {}), "id": str(p.id)} for p in points], [p.vector[DENSE] for p in points]
 
+    def relocate(self, source: str, chunks: list[Chunk]) -> list[Chunk]:
+        """Store ``chunks``, the same passages under a new path, with the vectors already held for ``source``.
+        Returns those that have none and still need embedding. The old points are left for the caller to delete."""
+        if not chunks or not self.exists():
+            return chunks
+        flt, held, offset = qm.Filter(must=[qm.FieldCondition(key="source", match=qm.MatchValue(value=source))]), {}, None
+        while True:
+            page, offset = self.client.scroll(self.name, scroll_filter=flt, limit=256, offset=offset, with_payload=True, with_vectors=True)
+            held.update({(p.payload["chunk_index"], p.payload["text"]): p.vector for p in page
+                         if p.payload.get("index_signature") == self.signature})
+            if offset is None:
+                break
+        points, missing = [], []
+        for c in chunks:
+            vector = held.get((c.metadata["chunk_index"], c.text))
+            if vector is None:
+                missing.append(c)
+            else:
+                points.append(qm.PointStruct(id=c.id, vector=vector, payload={**c.metadata, "text": c.text, "index_signature": self.signature}))
+        for i in range(0, len(points), 256):
+            self.client.upsert(self.name, points=points[i:i + 256], wait=True)
+        return missing
+
     # -- reads -----------------------------------------------------------------------------------
     @staticmethod
     def _hits(points, origin: str) -> list[Hit]:

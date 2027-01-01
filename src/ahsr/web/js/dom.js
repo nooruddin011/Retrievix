@@ -69,6 +69,7 @@ const ICONS = {
   thumbDown: '<path d="M16.5 13l-4 7.5c-1.5 0-2.4-1-2.2-2.5l.5-3.5H5.9a1.8 1.8 0 0 1-1.8-2.2l1.3-6.4a2 2 0 0 1 2-1.6h9.1z"/><path d="M16.5 13h3.3V4.3h-3.3"/>',
   pin: '<path d="M9 4h6l-.8 6.2 3.3 3.3H6.5l3.3-3.3z"/><path d="M12 13.5V20"/>',
   stop: '<rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.300l-1 1"/><path d="M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1-1"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
 

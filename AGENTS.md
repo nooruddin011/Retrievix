@@ -85,6 +85,18 @@ node --test tests/web/pure.test.mjs
 - [x] `sources` and `length` change an answer, so they are part of the saved-answer key.
 - [x] No dead ends: an empty or failed screen uses `guide()` or `problem()` to say what to do next.
 
+## Approved additions, 0.7.0 (2027-01-02)
+
+- [x] Collections are the top-level folders of `DOCS_DIR`. A `sources` entry ending in `/` means the whole folder; an empty folder
+  must match nothing, never everything.
+- [x] Source viewer (`ingestion/pdfview.py`, `js/ui/sourceview.js`). Page images are data URLs, because of the CSP and the API key header.
+- [x] Web links (`ingestion/weblink.py`). Every address, including redirects, must pass `check_url`, and the request goes to the
+  address that was checked. Do not fetch user-supplied URLs any other way.
+- [x] Own test questions (`tests` in `history.py`), limited to the owner like chats.
+- [x] Read-only demo (`docker-compose.demo.yml`). It must never read `.env`.
+- [x] `data/docs` is ignored by Git and Docker except for the five samples, so private documents are not published.
+- [ ] Reading scanned PDFs (OCR): waiting for the user's approval of the download.
+
 Still open: live Groq/Gemini check once the user adds keys to `.env`; evaluation on the user's own documents.
 
 Left out on purpose: React frontend, landing page, multi-user workspaces.

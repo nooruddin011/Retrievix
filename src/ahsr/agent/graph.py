@@ -163,7 +163,7 @@ def build_evidence(results: list[dict]) -> tuple[list[dict], list[dict]]:
         for h in _evidence_hits(r):
             if h["id"] not in index:
                 index[h["id"]] = len(citations) + 1
-                citations.append({"n": index[h["id"]], "source": h["source"], "title": h["title"],
+                citations.append({"n": index[h["id"]], "id": h["id"], "source": h["source"], "title": h["title"],
                                   "section": h.get("section", ""), "origin": h["origin"],
                                   "text": h["body"][:CITATION_CHARS], "low_confidence": low})
             elif not low:

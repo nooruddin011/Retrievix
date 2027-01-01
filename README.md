@@ -9,7 +9,7 @@
 [![CI](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml/badge.svg)](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
-[![Version 0.6.1](https://img.shields.io/badge/version-0.6.1-0E7490)](CHANGELOG.md)
+[![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-0E7490)](CHANGELOG.md)
 
 [Features](#features) ·
 [Installation](#installation) ·
@@ -41,16 +41,17 @@ an API key, Retrievix quotes the matching passages instead.
 |---|---|
 | **Hybrid search** | Combines dense (meaning) and learned sparse (exact term) retrieval, with weights chosen per query |
 | **Chat with follow-ups** | Conversations are saved and searchable from any screen; "how do I fix it?" keeps the topic. Limit a chat to chosen documents, pin it, or download it |
-| **Cited answers** | Every answer links to its sources, down to the PDF page or CSV row |
+| **Cited answers** | Every answer links to its sources. One click opens the PDF page with the passage marked |
 | **Agent workflow** | Splits complex questions, grades results, rewrites failed queries, and can fall back to code or GitHub issue search |
-| **Document library** | Upload PDF, Word, CSV, text and Markdown files, with progress and duplicate detection |
+| **Document library** | Upload PDF, Word, CSV, text and Markdown files, or add a web page by its address |
+| **Collections** | Group documents, then ask or search just one group |
 | **Free answer models** | Tries Groq, then Gemini, then quotes your documents, so a used-up quota never blocks a question |
 | **Saved answers** | A repeated question reuses its answer until your documents change, so it costs no quota |
 | **Knowledge map** | Plots every passage by meaning and shows where a question lands |
 | **Insights** | Shows usage, answer ratings, and the questions your documents could not answer |
 | **Liquid glass interface** | Beige and matte black themes, six accent colours, light that follows the cursor, phone layout, and a command palette |
 | **Transparent results** | A live balance bar and a side-by-side view show what each search engine contributed |
-| **Built-in evaluation** | Measures each retrieval method on your own labelled queries |
+| **Built-in evaluation** | Measures each retrieval method on sample questions, or on your own questions saved from Chat |
 | **Trainable** | Includes scripts to fine-tune the router and both retrieval models |
 
 ## Built with
@@ -184,13 +185,32 @@ the build command again after changing the code. The app is reachable only from 
 
 </details>
 
+<details>
+<summary><b>Read-only demo to share</b></summary>
+
+<br>
+
+```bash
+docker compose -f docker-compose.demo.yml up --build -d
+```
+
+This runs one container at **http://localhost:8010** with the sample documents and no way to change them. To put it online,
+deploy the [`Dockerfile`](Dockerfile) on a host that offers about 1 GB of memory or more (2 GB is safer), using the environment values from
+[`docker-compose.demo.yml`](docker-compose.demo.yml).
+
+</details>
+
 ## Usage
 
-1. **Add documents.** Open **Library** and drop in your files, or place them in `data/docs` before starting the app.
-2. **Ask in Chat.** You get a cited answer and can follow up. Use **All documents** under the box to search only some files.
+1. **Add documents.** Open **Library** and drop in your files, or use **Add link** for a public web page. Group them with
+   **Add to collection**.
+2. **Ask in Chat.** You get a cited answer and can follow up. **Show in document** opens the exact place. Use
+   **All documents** under the box to ask only some files or one collection.
 3. **Search.** List the matching passages, or open **Side by side** to compare meaning-only, exact-only and combined results.
 4. **Explore.** **Knowledge map** shows how your documents relate. **Insights** lists what is missing from them.
-5. **Measure.** Run **Evaluate** to score each method on labelled queries.
+5. **Measure.** Rate answers and keep their questions, then run **Evaluate** with **My questions**.
+
+<p align="center"><img src="docs/img/source.png" width="720" alt="A citation opened on its PDF page, with the cited passage marked"><br><sub>Show in document: the cited passage, marked on its page</sub></p>
 
 | Chat, beige | Chat, matte black |
 |:---:|:---:|
@@ -198,9 +218,9 @@ the build command again after changing the code. The app is reachable only from 
 | **Knowledge map** | **Insights** |
 | ![Map of passages with a question placed among them](docs/img/map.png) | ![Usage figures, a daily chart and most used documents](docs/img/insights.png) |
 | **Side-by-side search** | **Document library** |
-| ![Meaning, exact and fused results next to each other](docs/img/compare.png) | ![Library page showing a document split into passages](docs/img/library.png) |
+| ![Meaning, exact and fused results next to each other](docs/img/compare.png) | ![Library page with two collections and a PDF split into passages](docs/img/library.png) |
 | **Evaluation** | **Settings** |
-| ![Evaluation table comparing retrieval methods](docs/img/evaluate.png) | ![Theme, accent colour, glass and movement settings](docs/img/settings.png) |
+| ![Evaluation page comparing retrieval methods on sample questions](docs/img/evaluate.png) | ![Theme, accent colour, glass and movement settings](docs/img/settings.png) |
 
 **Shortcuts:** <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd> opens the command palette, <kbd>/</kbd> focuses the question box,
 <kbd>Enter</kbd> sends and <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. Change colours, movement, text size and answer length in
@@ -216,7 +236,10 @@ the build command again after changing the code. The app is reachable only from 
 | CSV | Up to 20 rows per passage, labelled with row numbers and column names |
 | Text | By paragraph |
 
-Uploads are limited to 20 MB each by default.
+Web pages are saved as Markdown. Pages that need a login or are drawn by JavaScript can't be read; save them as PDF
+instead. Uploads are limited to 20 MB each by default.
+
+Your files stay in `data/docs`, where collections are ordinary folders. Git ignores everything there except the samples.
 
 ## How it works
 
@@ -300,7 +323,7 @@ curl -X POST http://localhost:8000/search \
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /ask` | Full agent: answer, citations, sub-questions and trace. `sources` limits it to some documents, `length` is `short`, `normal` or `detailed`, and `"fresh": true` skips a saved answer |
+| `POST /ask` | Full agent: answer, citations, sub-questions and trace. `sources` limits it to some documents (`"Physics/"` means a whole collection), `length` is `short`, `normal` or `detailed`, and `"fresh": true` skips a saved answer |
 | `POST /ask/stream` | The same, as server-sent events. Add `"conversation_id": "new"`, or an existing id, to save the exchange and follow up |
 | `GET`, `DELETE /conversations` | List or delete all of your chats |
 | `GET`, `PATCH`, `DELETE /conversations/{id}` | Open, rename, pin or delete one chat |
@@ -312,15 +335,19 @@ curl -X POST http://localhost:8000/search \
 | `GET /suggestions` | Example queries drawn from your documents |
 | `GET /documents` | List documents |
 | `GET`, `PUT`, `DELETE /documents/{path}` | Read, write or delete one document |
-| `POST /uploads?name=report.pdf&replace=false` | Add a file; the request body is the file itself |
+| `POST /documents/move` | Move a document to a collection: `path`, `collection` |
+| `GET /source?path=…&passage=…` | Where a citation came from: the PDF page as an image with the passage's position, or the passages around it |
+| `POST /uploads?name=report.pdf&collection=Physics&replace=false` | Add a file; the request body is the file itself |
+| `POST /links` | Add a public web page: `url`, `collection` |
 | `GET /uploads/{id}` | Upload progress: `queued`, `processing`, `indexed` or `failed` |
 | `POST /ingest?full=false` | Sync the index with `DOCS_DIR` |
-| `POST /eval` | Run the labelled queries |
+| `GET`, `POST /tests`, `DELETE /tests/{id}` | Your own test questions and the documents that answer them |
+| `POST /eval` | Measure search with `"set": "samples"` or `"mine"` |
 | `POST /warmup` | Start loading the search models |
 | `GET /health` | Status, counts and active models |
 | `GET /metrics` | Request, latency and answer counts in Prometheus format |
 
-Chats belong to the `X-Client-Id` header, a random id the web UI creates for each browser.
+Chats and test questions belong to the `X-Client-Id` header, a random id the web UI creates for each browser.
 
 Errors have the form `{"error": {"code", "message", "request_id"}}`.
 
@@ -331,6 +358,8 @@ Errors have the form `{"error": {"code", "message", "request_id"}}`.
 - **Access:** set `API_KEY` to require an `X-API-Key` header on everything, including `/metrics`, except `/health` and the static UI.
 - **Chats:** questions and answers are stored unencrypted in a local SQLite file, separated by browser. Whoever runs the server can read them.
 - **Limits:** requests are rate-limited per client, and query, document and upload sizes are capped.
+- **Web links:** only public addresses on the standard web ports are fetched, and every redirect is checked, so a link can't reach
+  your private network.
 - **Files:** paths and file contents are validated, and writes are atomic.
 - **Browser:** a strict Content Security Policy applies, and document text is never inserted as raw HTML.
 - **Model prompts:** retrieved passages are marked as untrusted data.
@@ -402,7 +431,7 @@ data/             sample documents and evaluation queries
 
 ## Project status
 
-Version 0.6.1. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
+Version 0.7.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
 real models, both directly and in Docker Desktop.
 
 Not yet verified: live Groq and Gemini answers, and search quality on a large real-world collection.

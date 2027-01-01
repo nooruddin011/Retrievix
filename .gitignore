@@ -10,3 +10,11 @@ node_modules/
 .DS_Store
 /qdrant_data/
 /data/history.db*
+
+# Your own documents stay on your computer: only the bundled samples are committed
+/data/docs/*
+!/data/docs/api_reference.md
+!/data/docs/auth.md
+!/data/docs/billing.md
+!/data/docs/cli.md
+!/data/docs/errors.md

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 (2027-01-02)
+
+**Added**
+- Show in document: a citation opens the PDF page it came from with the passage marked. Other formats show the passage
+  between its neighbours.
+- Collections: group documents into folders, upload into one, and ask or search only that one. Moving a document does not
+  embed it again.
+- Add link: save the text of a public web page or PDF. Adding the same address again updates it.
+- My questions, on Evaluate: measure search on your own questions. Rate an answer in Chat to keep its question, or add one
+  by hand.
+- `docker-compose.demo.yml`: a read-only demo in one container.
+- API: `/source`, `/links`, `/documents/move`, `/tests`, `collection` on `/uploads`, `set` on `/eval`, and `Folder/` in `sources`.
+
+**Changed**
+- Your own files in `data/docs` are ignored by Git and left out of Docker images. Only the bundled samples are included.
+- Without an API key, a quote starts at the sentence that best matches the question, not always at the start of the passage.
+- New dependency: `pypdfium2` (draws PDF pages). `lxml`, already used for Word files, is now listed directly.
+
 ## 0.6.1 (2027-01-02)
 
 **Changed**

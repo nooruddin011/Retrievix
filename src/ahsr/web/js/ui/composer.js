@@ -1,11 +1,12 @@
 // The question box in Chat: grows with the text, shows live how the router reads it, and can be limited to some documents.
 import { api } from "../api.js";
-import { debounce, h, icon, mount, plural } from "../dom.js";
+import { debounce, h, icon, mount } from "../dom.js";
 import { prefs } from "../state.js";
 import { createBalance } from "./balance.js";
+import { openDocPicker, scopeLabel } from "./docpicker.js";
 import { toast } from "./feedback.js";
 import { refract } from "./glass.js";
-import { closePopover, openPopover, popoverFor } from "./popover.js";
+import { closePopover, popoverFor } from "./popover.js";
 
 export function createComposer(ctx, { onSubmit, onStop, placeholder = "Ask your documents" }) {
   let seq = 0, working = false, scope = [];
@@ -33,23 +34,11 @@ export function createComposer(ctx, { onSubmit, onStop, placeholder = "Ask your 
 
   // ---- which documents to look in ------------------------------------------------------------
   function paintScope() {
-    mount(pick, h("span", {}, !scope.length ? "All documents" : scope.length === 1 ? `Only ${scope[0].split("/").pop()}` : plural(scope.length, "document")), icon("chevron", 13));
+    mount(pick, h("span", {}, scope.length ? `Only ${scopeLabel(scope)}` : "All documents"), icon("chevron", 13));
     pick.classList.toggle("on", scope.length > 0); pick.setAttribute("aria-label", `Look in: ${pick.textContent}`);
   }
-  async function choose() {
-    const filter = h("input", { class: "pop-filter", placeholder: "Find a document", "aria-label": "Find a document", spellcheck: "false" }), list = h("div", { class: "options" }, h("p", { class: "pop-note" }, "Loading…"));
-    const foot = h("div", { class: "pop-foot" }, h("span", { class: "pop-note" }, "Answers will only use what you tick."), h("button", { type: "button", class: "link-btn", onclick: () => { scope = []; paint(); paintScope(); } }, "Use all"));
-    openPopover(pick, [filter, list, foot], { width: 340, cls: "picker" });
-    if (matchMedia("(hover: hover)").matches) filter.focus();
-    let docs = [];
-    const paint = () => {
-      const q = filter.value.trim().toLowerCase(), shown = docs.filter((d) => `${d.title} ${d.path}`.toLowerCase().includes(q));
-      mount(list, shown.length ? shown.map((d) => h("label", { class: "option" }, h("input", { type: "checkbox", checked: scope.includes(d.path), onchange: (e) => { scope = e.target.checked ? [...scope, d.path] : scope.filter((p) => p !== d.path); paintScope(); } }), h("span", {}, d.title))) : h("p", { class: "pop-note" }, docs.length ? "No document with that name." : "Your library is empty."));
-    };
-    filter.addEventListener("input", paint);
-    filter.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
-    try { docs = (await api.documents()).documents; paint(); dispatchEvent(new Event("resize")); } catch (e) { mount(list, h("p", { class: "pop-note" }, e.friendly || "Couldn’t load the documents.")); }
-  }
+  const choose = () => openDocPicker(pick, { value: scope, collections: true, note: "Answers will only use what you tick.", onChange: (v) => { scope = v; paintScope(); },
+    action: { label: "Use all", run: (_, set) => { scope = []; set([]); paintScope(); } } });
 
   input.addEventListener("input", () => { size(); read(); });
   input.addEventListener("keydown", (e) => {

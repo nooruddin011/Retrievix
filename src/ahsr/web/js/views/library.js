@@ -2,14 +2,14 @@ import { api, ApiError } from "../api.js";
 import { fmtBytes, h, icon, mount, plural, timeAgo } from "../dom.js";
 import { renderMarkdown } from "../mdrender.js";
 import { buildHash, navigate } from "../router.js";
-import { documentDialog, confirmDialog } from "../ui/dialogs.js";
+import { documentDialog, confirmDialog, linkDialog } from "../ui/dialogs.js";
 import { crumbs } from "../ui/passage.js";
 import { guide, notice, problem, skeleton, toast } from "../ui/feedback.js";
 import { reveal } from "../ui/motion.js";
-import { createSelect } from "../ui/popover.js";
+import { closePopover, createSelect, openPopover, popoverFor } from "../ui/popover.js";
 
 export function LibraryView(ctx) {
-  let data = null, sort = "title", filter = "", selected = "", busy = false, sending = null, pollTimer = 0, refreshSeq = 0;
+  let data = null, sort = "title", filter = "", collection = "", selected = "", busy = false, sending = null, pollTimer = 0, refreshSeq = 0;
   const watched = new Set();                    // uploads started in this tab: announce how they end
   const listEl = h("aside", { class: "doc-list", "aria-label": "Documents" });
   const readerEl = h("article", { class: "doc-reader", "aria-live": "polite" });
@@ -23,7 +23,7 @@ export function LibraryView(ctx) {
     h("div", { class: "library-grid" }, listEl, readerEl), fileInput);
   const find = h("input", { class: "field", type: "search", placeholder: "Find a document", "aria-label": "Find a document", spellcheck: "false", oninput: () => { filter = find.value.trim().toLowerCase(); paintList(); } });
   const order = createSelect({ label: "Sort documents", value: sort, options: [["title", "By name"], ["new", "Newest"], ["big", "Largest"]], onChange: (v) => { sort = v; paintList(); } });
-  const rows = h("ul");
+  const rows = h("ul"), folders = h("div", { class: "folders", role: "group", "aria-label": "Collections" });
 
   const readOnly = () => Boolean(data?.read_only);
   const activeJobs = () => (data?.uploads || []).filter((j) => j.status === "queued" || j.status === "processing");
@@ -55,6 +55,7 @@ export function LibraryView(ctx) {
         "Re-index to bring search up to date.", [h("button", { type: "button", class: "btn sm", onclick: reindex }, icon("refresh", 14), "Re-index now")]) : null);
     mount(actions, readOnly() ? null : [
       h("button", { type: "button", class: "btn", onclick: () => fileInput.click() }, icon("upload", 16), "Upload"),
+      h("button", { type: "button", class: "btn", onclick: addLink }, icon("link", 16), "Add link"),
       h("button", { type: "button", class: "btn", onclick: () => newDoc() }, icon("plus", 16), "New"),
       h("button", { type: "button", class: "btn", disabled: busy, onclick: reindex }, icon("refresh", 16, busy ? "spin" : ""), "Re-index")]);
 
@@ -66,13 +67,19 @@ export function LibraryView(ctx) {
       return;
     }
     listEl.hidden = false;
-    if (rows.parentNode !== listEl) mount(listEl, h("div", { class: "doc-tools" }, find, order), rows);
-    paintList();
+    if (rows.parentNode !== listEl) mount(listEl, folders, h("div", { class: "doc-tools" }, find, order), rows);
+    paintFolders(); paintList();
     if (!selected) mount(readerEl, guide({ title: "Pick a document", body: "You’ll see how it’s split into passages, and can ask about that document alone.", actions: [h("button", { type: "button", class: "btn", hidden: readOnly(), onclick: () => fileInput.click() }, "Upload files")] }));
+  }
+  function paintFolders() {
+    const list = data.collections || [], chip = (key, label, n) => h("button", { type: "button", class: `folder${collection === key ? " on" : ""}`, "aria-pressed": String(collection === key), onclick: () => { collection = key; paintFolders(); paintList(); } }, label, h("span", {}, n));
+    if (collection && !list.some((c) => c.name === collection)) collection = "";
+    folders.hidden = !list.length;
+    mount(folders, list.length ? [chip("", "All", data.documents.length), list.map((c) => chip(c.name, c.name, c.documents))] : null);
   }
   function paintList() {
     const pending = new Set(activeJobs().map((j) => j.path)), by = { title: (a, b) => a.title.localeCompare(b.title), new: (a, b) => b.modified - a.modified, big: (a, b) => b.bytes - a.bytes }[sort];
-    const docs = data.documents.filter((d) => `${d.title} ${d.path}`.toLowerCase().includes(filter)).sort(by);
+    const docs = data.documents.filter((d) => (!collection || d.collection === collection) && `${d.title} ${d.path}`.toLowerCase().includes(filter)).sort(by);
     mount(rows, docs.length ? null : h("li", { class: "doc-none" }, "No document with that name."), docs.map((d) => h("li", {}, h("a", { class: "doc-item", href: buildHash("library", { rest: d.path }), "aria-current": d.path === selected ? "page" : null },
       h("span", { class: `dot ${d.in_sync ? "ok" : d.error ? "bad" : "warn"}`, title: d.in_sync ? "Indexed and up to date" : d.error || (pending.has(d.path) ? "Being indexed" : "Needs re-indexing") }),
       h("span", { class: "doc-title" }, d.title), h("span", { class: "doc-path" }, d.path), h("span", { class: "doc-meta" }, `${d.error ? "Can’t be read" : plural(d.chunks, "passage")} · ${fmtBytes(d.bytes)}`)))));
@@ -119,8 +126,8 @@ export function LibraryView(ctx) {
       mount(readerEl,
         h("a", { class: "back-link link-btn", href: "#/library" }, "All documents"),
         h("header", { class: "reader-head" }, h("div", {}, h("h2", {}, d.title), h("p", { class: "doc-path" }, d.path)),
-          h("div", { class: "head-actions" }, h("a", { class: "btn sm primary", href: buildHash("chat", { params: { new: 1, doc: d.path } }) }, "Ask about this"),
-            readOnly() ? null : [d.editable ? h("button", { type: "button", class: "btn sm", onclick: () => edit(d) }, icon("edit", 14), "Edit") : null,
+          h("div", { class: "head-actions" }, h("a", { class: "btn sm primary", href: buildHash("chat", { params: { new: 1, doc: d.path } }) }, "Ask about this"), d.url ? h("a", { class: "btn sm", href: d.url, target: "_blank", rel: "noopener noreferrer" }, "Open web page") : null,
+            readOnly() ? null : [moveButton(d), d.editable ? h("button", { type: "button", class: "btn sm", onclick: () => edit(d) }, icon("edit", 14), "Edit") : null,
             h("button", { type: "button", class: "btn sm danger-ghost", onclick: () => remove(d) }, icon("trash", 14), "Delete")])),
         h("p", { class: "reader-meta" }, `${fmtBytes(d.bytes)} · ${plural(n, "passage")} · edited ${timeAgo(d.modified)} · `, h("span", { class: d.in_sync ? "ok-text" : "warn-text" }, d.in_sync ? "indexed" : d.error ? "can’t be read" : "needs re-indexing")),
         d.error ? notice("warn", "This file can’t be read", d.error) : h("p", { class: "reader-explain" }, "This is how the document is split for search. Each passage is embedded and indexed on its own, with its heading path kept as context."),
@@ -145,10 +152,38 @@ export function LibraryView(ctx) {
     return r;
   }
   async function newDoc() {
-    const r = await documentDialog({ maxBytes: maxBytes() });
+    const r = await documentDialog({ maxBytes: maxBytes(), folder: collection });
     if (!r) return;
     try { await save(r.path, r.content); await refresh(); navigate(buildHash("library", { rest: r.path })); }
     catch (e) { toast(e instanceof ApiError ? e.friendly : "Couldn’t save the document.", { kind: "error", timeout: 7000 }); }
+  }
+  async function addLink() {
+    const r = await linkDialog({ collection });
+    if (!r) return;
+    const wait = toast("Reading the page…", { timeout: 0 });
+    try {
+      const out = await api.addLink(r.url, r.collection);
+      if (out.duplicate) { toast(`That page is already in the library as ${out.path}.`, { kind: "ok" }); navigate(buildHash("library", { rest: out.path })); } else watched.add(out.job.id);
+      await refresh();
+    } catch (e) { toast(e instanceof ApiError ? e.friendly : "Couldn’t add that page.", { kind: "error", timeout: 9000 }); }
+    finally { wait.remove(); }
+  }
+  function moveButton(d) {
+    const btn = h("button", { type: "button", class: "btn sm", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => (popoverFor(btn) ? closePopover() : choose()) }, d.collection || "Add to collection", icon("chevron", 13));
+    const move = async (to) => {
+      closePopover();
+      if (to === d.collection) return;
+      try { const r = await api.moveDocument(d.path, to); toast(to ? `Moved to ${r.path.split("/")[0]}.` : "Taken out of its collection.", { kind: "ok" }); selected = ""; navigate(buildHash("library", { rest: r.path })); }
+      catch (e) { toast(e instanceof ApiError ? e.friendly : "Couldn’t move the document.", { kind: "error", timeout: 7000 }); }
+    };
+    function choose() {
+      const field = h("input", { class: "pop-filter", placeholder: "New collection", "aria-label": "New collection", maxlength: 80, spellcheck: "false" });
+      const option = (name, label) => h("button", { type: "button", class: "option", onclick: () => move(name) }, h("span", { class: "option-name" }, label), name === d.collection ? icon("check", 14) : null);
+      openPopover(btn, h("form", { class: "move-form", onsubmit: (e) => { e.preventDefault(); if (field.value.trim()) move(field.value.trim()); } }, field, h("div", { class: "options" }, (data?.collections || []).map((c) => option(c.name, c.name)), d.collection ? option("", "No collection") : null),
+        h("div", { class: "pop-foot" }, h("span", { class: "pop-note" }, "Group documents, then ask one group."), h("button", { type: "submit", class: "link-btn" }, "Create"))), { width: 300, cls: "picker" });
+      field.focus();
+    }
+    return btn;
   }
   async function edit(d) {
     const r = await documentDialog({ path: d.path, content: d.markdown, maxBytes: maxBytes() });
@@ -174,8 +209,8 @@ export function LibraryView(ctx) {
   }
 
   const FORMATS = /\.(md|markdown|pdf|docx|txt|csv)$/i;
-  async function sendFile(f) {
-    const send = (replace) => { sending = { name: f.name, done: 0 }; paintUploads(); return api.uploadFile(f, { replace, onProgress: (p) => { if (sending) { sending.done = p; paintUploads(); } } }); };
+  async function sendFile(f, into) {
+    const send = (replace) => { sending = { name: f.name, done: 0 }; paintUploads(); return api.uploadFile(f, { replace, collection: into, onProgress: (p) => { if (sending) { sending.done = p; paintUploads(); } } }); };
     try { return await send(false); }
     catch (e) {
       if (e.code !== "document_exists") throw e;
@@ -192,11 +227,12 @@ export function LibraryView(ctx) {
     if (skipped) toast(`${plural(skipped, "file")} skipped. Use PDF, Word (.docx), text, Markdown or CSV files.`, { kind: "error", timeout: 7000 });
     const limit = ctx.health().max_upload_bytes || 20971520;
     filter = find.value = "";                    // a search left in the box would hide what was just added
+    const into = collection;
     let last = "", queued = 0;
     for (const f of usable) {
       if (f.size > limit) { toast(`${f.name} is larger than ${Math.floor(limit / 1048576)} MB.`, { kind: "error", timeout: 7000 }); continue; }
       try {
-        const r = await sendFile(f);
+        const r = await sendFile(f, into);
         if (!r) continue;
         last = r.path;
         if (r.duplicate) toast(`${f.name} is already in the library as ${r.path}.`, { kind: "ok" });
@@ -210,7 +246,7 @@ export function LibraryView(ctx) {
   return {
     el,
     upload,
-    async show({ rest, upload: pick, write }) {
+    async show({ rest, upload: pick, write, link }) {
       document.title = `Library · ${ctx.health().app_name || "Retrievix"}`;
       el.dataset.reading = rest ? "true" : "false";
       if (!data) mount(listEl, skeleton(5));
@@ -218,8 +254,9 @@ export function LibraryView(ctx) {
       await refresh();
       if (rest) open(rest);
       if (pick) { history.replaceState(null, "", "#/library"); if (!readOnly()) fileInput.click(); }
+      if (link) { history.replaceState(null, "", "#/library"); if (!readOnly()) addLink(); }
       if (write) { history.replaceState(null, "", "#/library"); if (!readOnly()) newDoc(); }
     },
-    hide() { selected = ""; filter = find.value = ""; clearTimeout(pollTimer); },
+    hide() { selected = ""; filter = find.value = ""; collection = ""; clearTimeout(pollTimer); },
   };
 }

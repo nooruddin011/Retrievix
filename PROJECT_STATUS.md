@@ -2,7 +2,7 @@
 
 Updated: 2027-01-02
 
-## Current state (0.6.1)
+## Current state (0.7.0)
 
 The approved plan in `AGENTS.md` is implemented. Commits and pushes are left to the user.
 
@@ -20,8 +20,13 @@ The approved plan in `AGENTS.md` is implemented. Commits and pushes are left to 
 | Document scope, answer length, pin, download, stop, edit | Verified | `tests/test_workspace.py`, browser run, and scope and length in Docker with the real models |
 | Interface updates | Verified | Files are served under a per-version address; another version returns 404 |
 | Warm-up | Measured | First answer 1.1 s after warm-up in Docker, about 11.5 s without |
+| Show in document | Verified | `tests/test_collections_links.py`, and a real 24-page PDF in Chromium: the cited lines were marked on the right page. Drawing a page took 0.1 to 0.4 s |
+| Collections | Verified | Same tests: a move keeps the vectors, and an empty collection finds nothing |
+| Web links | Verified | 13 private address forms and a redirect to one are refused. A docs.python.org page and an arXiv PDF were read for real; Wikipedia refused the request |
+| My test questions | Verified | Kept per browser; missing documents are skipped and counted |
 | Chat storage | Verified | Chats survive a container stop/start; another browser id gets 404. A 0.5.0 database opens in 0.6.0 |
 | Saved answers, `/metrics` | Verified with a stand-in model | `tests/test_production.py` |
+| Read-only demo | Verified locally | `docker-compose.demo.yml`: ready 63 s after the container started, about 610 MB, every change refused with 403. Not deployed to a host |
 | Docker | Verified 2027-01-02 | Built and run in Docker Desktop: search, ask, upload, and stop/start with the index kept. About 0.5 GB for both containers shortly after a restart |
 | GitHub Actions | Passed on `b761e9c` | Linux, Python 3.10 and 3.12, plus the UI checks. Earlier runs failed |
 

@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS turns (
   id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
   question TEXT NOT NULL, answer TEXT NOT NULL, payload TEXT NOT NULL, writer TEXT NOT NULL, found INTEGER NOT NULL,
   took_ms INTEGER NOT NULL, rating INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS tests (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL, question TEXT NOT NULL, relevant TEXT NOT NULL, type TEXT NOT NULL,
+  created REAL NOT NULL, UNIQUE (owner, question));
 CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, created);
 """
 PAYLOAD = ("citations", "research", "sub_queries", "cached", "sources")
@@ -115,6 +118,33 @@ class HistoryStore:
     def rate(self, owner: str, tid: str, rating: int) -> bool:
         return self._write("UPDATE turns SET rating = ? WHERE id = ? AND conversation_id IN "
                            "(SELECT id FROM conversations WHERE owner = ?)", rating, tid, owner) > 0
+
+    # -- test questions --------------------------------------------------------------------------
+    def tests(self, owner: str) -> list[dict]:
+        rows = self._all("SELECT id, question, relevant, type, created FROM tests WHERE owner = ? ORDER BY created DESC, rowid DESC", owner)
+        return [{**r, "relevant": json.loads(r["relevant"])} for r in rows]
+
+    def save_test(self, owner: str, question: str, relevant: list[str], kind: str, limit: int) -> dict | None:
+        """Add a question, or change the documents of one that is already there. None when the list is full."""
+        with self._lock, self._db:
+            known = self._db.execute("SELECT 1 FROM tests WHERE owner = ? AND question = ?", (owner, question)).fetchone()
+            if not known and self._db.execute("SELECT COUNT(*) FROM tests WHERE owner = ?", (owner,)).fetchone()[0] >= limit:
+                return None
+            self._db.execute("INSERT INTO tests VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (owner, question) DO UPDATE SET "
+                             "relevant = excluded.relevant, type = excluded.type",
+                             (new_id(), owner, question, json.dumps(relevant), kind, time.time()))
+        return next(t for t in self.tests(owner) if t["question"] == question)
+
+    def delete_test(self, owner: str, test_id: str) -> bool:
+        return self._write("DELETE FROM tests WHERE id = ? AND owner = ?", test_id, owner) > 0
+
+    def document_moved(self, old: str, new: str) -> None:
+        """Keep everyone's test questions pointing at a document that changed its path."""
+        with self._lock, self._db:
+            for row in self._db.execute("SELECT id, relevant FROM tests").fetchall():
+                paths = json.loads(row["relevant"])
+                if old in paths:
+                    self._db.execute("UPDATE tests SET relevant = ? WHERE id = ?", (json.dumps([new if p == old else p for p in paths]), row["id"]))
 
     # -- figures ---------------------------------------------------------------------------------
     def insights(self, owner: str, days: int) -> dict:

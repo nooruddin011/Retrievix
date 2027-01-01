@@ -18,14 +18,17 @@ from typing import Iterator
 from ahsr import __version__
 from ahsr.answer_cache import AnswerCache
 from ahsr.agent.graph import summarize_result
+from ahsr.agent.llm import OfflineLLM
 from ahsr.container import Container, get_container
 from ahsr.errors import BadRequest, Conflict, Forbidden, NotFound, PayloadTooLarge, ServiceError, Unavailable
 from ahsr.eval.evaluate import evaluate_detailed
 from ahsr.history import HistoryStore, new_id, owner_of
 from ahsr.ingestion.chunker import chunk_markdown
 from ahsr.ingestion.extract import LOCATORS, ExtractionError, check_signature, file_chunks, format_of
-from ahsr.ingestion.ingest import load_chunks, remove_document, sync_directory, sync_document
-from ahsr.ingestion.library import SUPPORTED, DocumentLibrary, normalize_doc_path, upload_path
+from ahsr.ingestion import weblink
+from ahsr.ingestion.ingest import load_chunks, remove_document, sync_chunks, sync_directory, sync_document
+from ahsr.ingestion.library import SUPPORTED, DocumentLibrary, collection_of, normalize_doc_path, upload_path
+from ahsr.ingestion.pdfview import render_page
 from ahsr.ingestion.uploads import UploadJob, UploadManager
 from ahsr.knowledge_map import MAX_POINTS, KnowledgeMap
 from ahsr.metrics import METRICS
@@ -33,6 +36,7 @@ from ahsr.retrieval.hybrid import MODES
 from ahsr.suggest import suggest_queries
 
 log = logging.getLogger(__name__)
+MAX_TESTS = 300
 _CLIENT_ID = re.compile(r"[A-Za-z0-9-]{16,64}")
 
 
@@ -145,7 +149,7 @@ class SearchService:
             raise BadRequest(f"mode must be one of {', '.join(MODES)}.", code="invalid_mode")
         t0 = time.perf_counter()
         try:
-            res = self.c.retriever.search(q, top_k=top_k, mode=mode, sources=sources)
+            res = self.c.retriever.search(q, top_k=top_k, mode=mode, sources=self.scope(sources))
         except ServiceError:
             raise
         except Exception as e:
@@ -159,13 +163,21 @@ class SearchService:
         return {"query": q, "mode": res.mode, "routed": res.routed,
                 "route": self._route_dict(res.route, res.routed), "hits": hits, "took_ms": _ms(t0)}
 
+    def scope(self, sources: list[str] | None) -> list[str]:
+        """Turn collections ("Physics/") into the documents they hold. An empty one matches nothing, not everything."""
+        if not any(s.endswith("/") for s in sources or ()):
+            return list(sources or [])
+        paths, out = self.library.paths(), set()
+        for s in sources:
+            out.update([p for p in paths if p.startswith(s)] or [s] if s.endswith("/") else [s])
+        return sorted(out)
+
     # -- agent -----------------------------------------------------------------------------------
-    @staticmethod
-    def _inputs(q: str, length: str, sources: list[str] | None, topic: str = "") -> tuple[dict, str]:
+    def _inputs(self, q: str, length: str, sources: list[str] | None, topic: str = "") -> tuple[dict, str]:
         """What the agent is given, and the key its answer is saved under."""
         scope = sorted(set(sources or []))
         key = q if length == "normal" and not scope else "\n".join([q, f"length={length}", *scope])
-        return {"question": q, "topic": topic, "length": length, "sources": scope}, key
+        return {"question": q, "topic": topic, "length": length, "sources": self.scope(scope)}, key
 
     def _saved_answer(self, question: str, fresh: bool) -> dict | None:
         saved = None if fresh else self.answers.get(question)
@@ -384,10 +396,12 @@ class SearchService:
             total_chunks += len(wanted)
             total_indexed += len(have & wanted)
             docs.append({"path": info.path, "title": info.title, "bytes": info.bytes, "modified": info.modified,
-                         "format": info.format, "error": error,
+                         "format": info.format, "error": error, "collection": collection_of(info.path),
                          "chunks": len(wanted), "indexed": len(have & wanted), "in_sync": error is None and have == wanted})
         orphans = sorted(set(indexed) - {d["path"] for d in docs})
-        return {"documents": docs, "orphaned": orphans, "read_only": self.s.read_only,
+        names = [d["collection"] for d in docs if d["collection"]]
+        return {"documents": docs, "orphaned": orphans,
+                "collections": [{"name": n, "documents": names.count(n)} for n in sorted(set(names), key=str.lower)], "read_only": self.s.read_only,
                 "uploads": uploads,
                 "totals": {"documents": len(docs), "chunks": total_chunks, "indexed": total_indexed}}
 
@@ -400,13 +414,42 @@ class SearchService:
             chunks, error = [], str(e)
         have = self._indexed().get(info.path, set())
         return {"path": info.path, "title": info.title, "bytes": info.bytes, "modified": info.modified,
-                "format": info.format, "editable": editable, "error": error,
+                "format": info.format, "editable": editable, "collection": collection_of(info.path), "url": self._web_address(path, info.format), "error": error,
                 "markdown": self.library.read(path) if editable else "",
                 "in_sync": error is None and have == {c.id for c in chunks},
                 "chunks": [{"id": c.id, "section": c.metadata["section"],
                             "body": c.text[len(c.metadata["section"]):].lstrip("\n"), "chars": c.metadata["chars"],
                             **{k: c.metadata[k] for k in LOCATORS if k in c.metadata}}
                            for c in chunks]}
+
+    def _web_address(self, path: str, fmt: str) -> str | None:
+        """Where a document saved from a link came from."""
+        found = weblink.SOURCE_LINE.search(self.library.read(path)[:3000]) if fmt == "markdown" else None
+        return found.group(1) if found else None
+
+    def source(self, path: str, passage: str = "", page: int | None = None, around: int = 2) -> dict:
+        """Where a citation comes from: the PDF page with the passage marked, or the passage between its neighbours."""
+        info = self.library.stat(path)
+        try:
+            chunks = file_chunks(self.library.root, info.path)
+            at = next((i for i, c in enumerate(chunks) if c.id == passage), None)
+            hit = chunks[at] if at is not None else None
+            out = {"path": info.path, "title": info.title, "format": info.format, "found": hit is not None,
+                   "section": hit.metadata["section"] if hit else "", "url": self._web_address(path, info.format), "page": None, "passages": []}
+            if info.format == "pdf":
+                home = hit.metadata["page_number"] if hit else None
+                page = page or home or 1
+                out["page"] = {**render_page(self.library.root / info.path, page, self._body(hit) if page == home else ""), "home": home}
+                return out
+        except ExtractionError as e:
+            raise BadRequest(str(e), code="unreadable_document") from e
+        near = range(max(0, at - around), min(len(chunks), at + around + 1)) if hit else range(min(len(chunks), 2 * around + 1))
+        out["passages"] = [{"id": chunks[i].id, "section": chunks[i].metadata["section"], "body": self._body(chunks[i]), "hit": i == at} for i in near]
+        return out
+
+    @staticmethod
+    def _body(chunk) -> str:
+        return chunk.text[len(chunk.metadata["section"]):].lstrip("\n")
 
     def _locked_index(self):
         if not self._index_lock.acquire(blocking=False):
@@ -430,11 +473,69 @@ class SearchService:
         return {"path": rel, "created": created, "added": added, "removed": removed,
                 "chunks": len(chunk_markdown(content, rel))}
 
+    # -- collections -----------------------------------------------------------------------------
+    def _in_collection(self, name: str, collection: str) -> str:
+        """Path of a file inside a collection, reusing an existing folder whatever its capitals."""
+        collection = " ".join((collection or "").split())
+        if not collection:
+            return name
+        if "/" in collection:
+            raise BadRequest("A collection name can’t contain a slash.", code="invalid_collection")
+        known = {c.lower(): c for c in map(collection_of, self.library.paths()) if c}
+        return normalize_doc_path(f"{known.get(collection.lower(), collection)}/{name}", SUPPORTED)
+
+    def move_document(self, path: str, collection: str) -> dict:
+        """Put a document into a collection, or out of any ("")."""
+        self._writable()
+        rel = normalize_doc_path(path, SUPPORTED)
+        to = self._in_collection(rel.rsplit("/", 1)[-1], collection)
+        if to == rel:
+            return {"path": rel, "moved": False}
+        self._locked_index()
+        try:
+            self.library.move(rel, to)
+            try:
+                chunks = file_chunks(self.library.root, to)
+            except ExtractionError:
+                chunks = []
+            try:
+                if self.c.store.relocate(rel, chunks):           # some passages were not indexed yet
+                    sync_chunks(self.c.store, self.c.dense, self.c.sparse, to, chunks)
+                remove_document(self.c.store, rel)
+            except Exception as e:
+                log.exception("re-indexing %s as %s failed", rel, to)
+                raise Unavailable("The document was moved but search isn’t up to date. Use Re-index to fix it.", code="index_failed") from e
+            if self.history:
+                self.history.document_moved(rel, to)
+        finally:
+            self._documents_changed()
+            self._index_lock.release()
+        return {"path": to, "moved": True}
+
+    def add_link(self, url: str, collection: str = "") -> dict:
+        """Save a public web page as a document. Adding the same address again updates it."""
+        self._writable()
+        page = weblink.fetch(url, self.s.max_upload_bytes)
+        rel, n = self._in_collection(upload_path(page.name), collection), 1
+        stem, _, ext = rel.rpartition(".")
+        while (self.library.root / rel).exists() and not (ext == "md" and self._web_address(rel, "markdown") == page.url):
+            n += 1
+            rel = f"{stem}-{n}.{ext}"
+        receiver = self.open_upload()
+        try:
+            self._check_upload_size(len(page.data))
+            receiver.write(page.data)
+            digest = receiver.close()
+        except BaseException:
+            receiver.abort()
+            raise
+        return self.finish_upload(receiver.path, rel, receiver.size, digest, replace=True)
+
     # -- uploads ---------------------------------------------------------------------------------
-    def begin_upload(self, filename: str, replace: bool = False, size: int | None = None) -> str:
+    def begin_upload(self, filename: str, replace: bool = False, size: int | None = None, collection: str = "") -> str:
         """Everything that can be refused before a single byte is accepted. Returns the library path."""
         self._writable()
-        rel = upload_path(filename)
+        rel = self._in_collection(upload_path(filename), collection)
         self._check_upload_size(size or 0)
         if (self.library.root / rel).exists():
             if not replace:
@@ -501,21 +602,57 @@ class SearchService:
         return {**rep.as_dict(), "ingested_chunks": rep.chunks, "docs_dir": self.s.docs_dir}
 
     # -- evaluation ------------------------------------------------------------------------------
-    def evaluate(self, k: int = 5) -> dict:
+    def tests(self, client_id: str | None) -> dict:
+        store, owner = self._owner(client_id)
+        have = set(self.library.paths())
+        return {"tests": [{**t, "missing": [p for p in t["relevant"] if p not in have]} for t in store.tests(owner)]}
+
+    def save_test(self, client_id: str | None, question: str, relevant: list[str]) -> dict:
+        """Remember which documents should answer a question, so search can be measured on real ones."""
+        store, owner = self._owner(client_id)
+        q = " ".join(self.clean_text(question, "question").split())
+        relevant = sorted(set(relevant))
+        unknown = [p for p in relevant if p not in set(self.library.paths())]
+        if unknown or not relevant:
+            raise BadRequest(f"No document named {unknown[0]!r}." if unknown else "Choose at least one document.", code="unknown_document")
+        kind = ("multi" if len(OfflineLLM().decompose(q, 4)) > 1 else
+                "identifier" if self.c.router.route(q).label == "identifier" else "concept")
+        saved = store.save_test(owner, q, relevant, kind, MAX_TESTS)
+        if saved is None:
+            raise Conflict(f"The list is limited to {MAX_TESTS} questions. Remove some first.", code="tests_full")
+        return saved
+
+    def delete_test(self, client_id: str | None, test_id: str) -> dict:
+        store, owner = self._owner(client_id)
+        if not store.delete_test(owner, test_id):
+            raise NotFound("That question isn’t in the list any more.", code="test_not_found")
+        return {"id": test_id, "deleted": True}
+
+    def _eval_queries(self, which: str, client_id: str | None) -> list[dict]:
+        if which == "mine":
+            store, owner = self._owner(client_id)
+            return [{"query": t["question"], "relevant": t["relevant"], "type": t["type"]} for t in reversed(store.tests(owner))]
         path = Path(self.s.eval_file)
         if not path.is_file():
             raise NotFound(f"No evaluation set found at {self.s.eval_file}.", code="eval_set_missing")
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def evaluate(self, k: int = 5, which: str = "samples", client_id: str | None = None) -> dict:
         if not self._eval_lock.acquire(blocking=False):
             raise Conflict("An evaluation is already running.", code="eval_busy")
         try:
-            queries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            listed, have = self._eval_queries(which, client_id), set(self.library.paths())
+            queries = [q for q in listed if all(p in have for p in q["relevant"])]      # its document was deleted: nothing to find
+            if not queries:
+                raise NotFound("None of the questions can be used: their documents aren’t in the library." if listed else
+                               "There are no questions yet.", code="eval_set_empty")
             t0 = time.perf_counter()
             rep = evaluate_detailed(self.c.retriever, queries, k)
         except (ValueError, KeyError) as e:
             raise BadRequest(f"The evaluation set is malformed: {e}", code="eval_set_invalid") from e
         finally:
             self._eval_lock.release()
-        return {**rep, "n": len(queries), "demo_mode": self.s.demo_mode, "took_ms": _ms(t0)}
+        return {**rep, "set": which, "n": len(queries), "skipped": len(listed) - len(queries), "demo_mode": self.s.demo_mode, "took_ms": _ms(t0)}
 
 
 class UploadReceiver:

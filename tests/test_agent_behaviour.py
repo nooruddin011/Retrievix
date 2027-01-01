@@ -100,3 +100,10 @@ def test_offline_grader_does_not_accept_a_different_error_code():
 def test_snippet_does_not_end_on_a_dangling_colon():
     text = "Unused credits are not refunded.\n\nVia the API:\n\n```python\nclient.terminate()\n```"
     assert _snippet(text) == "Unused credits are not refunded."
+
+
+def test_quote_starts_at_the_sentence_that_answers():
+    text = "You can work from home three days a week. " * 4 + "Working from another country needs written approval. Ask early."
+    assert _snippet(text, 120, "can I work from another country") == "Working from another country needs written approval. Ask early."
+    assert _snippet(text, 120, "zebras").startswith("You can work from home")
+    assert _snippet("Short text. Another country.", 120, "another country") == "Short text. Another country."

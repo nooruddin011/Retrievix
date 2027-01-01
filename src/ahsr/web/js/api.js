@@ -61,10 +61,10 @@ export const api = {
   saveDocument: (path, content, o) => request("PUT", docUrl(path), { content }, { timeout: 120000, ...o }),
   uploadStatus: (id, o) => request("GET", `/uploads/${encodeURIComponent(id)}`, undefined, o),
   /** Sends the file as the request body. XMLHttpRequest because fetch can't report upload progress. */
-  uploadFile(file, { replace = false, onProgress } = {}) {
+  uploadFile(file, { replace = false, collection = "", onProgress } = {}) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", `/uploads?name=${encodeURIComponent(file.name)}&replace=${replace}`);
+      xhr.open("POST", `/uploads?name=${encodeURIComponent(file.name)}&replace=${replace}&collection=${encodeURIComponent(collection)}`);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       if (prefs.apiKey) xhr.setRequestHeader("X-API-Key", prefs.apiKey);
       xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
@@ -89,9 +89,15 @@ export const api = {
   insights: (days = 30, o) => request("GET", `/insights?days=${days}`, undefined, o),
   map: (o) => request("GET", "/map", undefined, o),
   locate: (query, o) => request("POST", "/map/locate", { query }, o),
+  source: (path, { passage = "", page } = {}, o) => request("GET", `/source?${new URLSearchParams({ path, passage, ...(page ? { page } : {}) })}`, undefined, o),
+  moveDocument: (path, collection, o) => request("POST", "/documents/move", { path, collection }, { timeout: 120000, ...o }),
+  addLink: (url, collection = "", o) => request("POST", "/links", { url, collection }, { timeout: 60000, ...o }),
+  tests: (o) => request("GET", "/tests", undefined, o),
+  saveTest: (question, relevant, o) => request("POST", "/tests", { question, relevant }, o),
+  deleteTest: (id, o) => request("DELETE", `/tests/${encodeURIComponent(id)}`, undefined, o),
   deleteDocument: (path, o) => request("DELETE", docUrl(path), undefined, o),
   reindex: (full = false, o) => request("POST", `/ingest?full=${full}`, undefined, { timeout: 300000, ...o }),
-  evaluate: (k = 5, o) => request("POST", "/eval", { k }, { timeout: 300000, ...o }),
+  evaluate: (k = 5, set = "samples", o) => request("POST", "/eval", { k, set }, { timeout: 300000, ...o }),
 
   /** Server-sent events over fetch (EventSource can neither POST nor send the API-key header). */
   async askStream(body, handlers, signal) {

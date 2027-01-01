@@ -27,9 +27,9 @@ export async function keyDialog(current = "") {
 }
 
 /** Create or edit a Markdown document. Resolves to {path, content} or null. */
-export async function documentDialog({ path = "", content = "", maxBytes = 524288 } = {}) {
+export async function documentDialog({ path = "", content = "", folder = "", maxBytes = 524288 } = {}) {
   const editing = Boolean(path);
-  const name = h("input", { class: "field", value: path, disabled: editing, spellcheck: "false", placeholder: "guides/setup.md", "aria-label": "File name", "aria-describedby": "doc-hint" });
+  const name = h("input", { class: "field", value: path || (folder ? `${folder}/` : ""), disabled: editing, spellcheck: "false", placeholder: "guides/setup.md", "aria-label": "File name", "aria-describedby": "doc-hint" });
   const area = h("textarea", { class: "field mono", rows: 14, spellcheck: "false", "aria-label": "Markdown content", placeholder: "# Title\n\n## A section\nWrite in Markdown. Each section is indexed as its own passage." });
   area.value = content;
   const err = h("p", { class: "field-error", role: "alert" });
@@ -41,9 +41,20 @@ export async function documentDialog({ path = "", content = "", maxBytes = 52428
         h("button", { class: "btn primary", value: "save", onclick: (e) => {
           let p = name.value.trim();
           if (!editing && p && !/\.md$/i.test(p)) p += ".md";
-          const problem = !p ? "Give the document a file name." : !area.value.trim() ? "The document is empty." : new Blob([area.value]).size > maxBytes ? `Documents can be at most ${Math.floor(maxBytes / 1024)} KB.` : "";
+          const problem = !p || p.endsWith("/.md") ? "Give the document a file name." : !area.value.trim() ? "The document is empty." : new Blob([area.value]).size > maxBytes ? `Documents can be at most ${Math.floor(maxBytes / 1024)} KB.` : "";
           if (problem) { e.preventDefault(); err.textContent = problem; (p ? area : name).focus(); } else name.value = p;
         } }, editing ? "Save and re-index" : "Add and index"))));
   const result = await open(dlg);
   return result === "save" ? { path: name.value.trim(), content: area.value } : null;
+}
+
+/** Resolves to {url, collection} or null. */
+export async function linkDialog({ collection = "" } = {}) {
+  const url = h("input", { class: "field", type: "text", inputmode: "url", spellcheck: "false", autocomplete: "off", placeholder: "https://example.com/guide" }), folder = h("input", { class: "field", value: collection, maxlength: 80, spellcheck: "false", placeholder: "None" });
+  const err = h("p", { class: "field-error", role: "alert" });
+  const dlg = h("dialog", { class: "dialog", "aria-labelledby": "dlg-title" }, h("form", { method: "dialog" }, h("h2", { id: "dlg-title" }, "Add a web page"),
+    h("p", {}, "Saves the text of a public page or PDF. Add the same address again to update it."), h("label", { class: "label" }, "Address", url), h("label", { class: "label" }, "Collection", folder), err,
+    h("div", { class: "dialog-actions" }, h("button", { class: "btn", value: "", type: "button", onclick: () => dlg.close("") }, "Cancel"),
+      h("button", { class: "btn primary", value: "save", onclick: (e) => { if (!url.value.trim()) { e.preventDefault(); err.textContent = "Paste an address first."; url.focus(); } } }, "Add page"))));
+  return (await open(dlg)) === "save" ? { url: url.value.trim(), collection: folder.value.trim() } : null;
 }

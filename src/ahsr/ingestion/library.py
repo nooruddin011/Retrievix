@@ -54,6 +54,11 @@ def upload_path(filename: str) -> str:
     return normalize_doc_path(f"{stem[:room].rstrip(' .-')}.{ext.lower()}", SUPPORTED)
 
 
+def collection_of(rel: str) -> str:
+    """A collection is the top folder a document sits in. Empty: none."""
+    return rel.split("/", 1)[0] if "/" in rel else ""
+
+
 def document_paths(root: str | os.PathLike) -> list[str]:
     """Supported files under ``root``, skipping hidden, temporary and out-of-tree (symlinked) ones."""
     base = Path(root)
@@ -169,7 +174,20 @@ class DocumentLibrary:
         if not p.is_file():
             raise NotFound(f"No document named {rel!r}.")
         p.unlink()
-        parent = p.parent                                       # tidy up now-empty sub-folders
+        self._tidy(p.parent)
+
+    def move(self, rel: str, to: str) -> None:
+        source, target = self._resolve(rel), self._resolve(to)
+        if not source.is_file():
+            raise NotFound(f"No document named {rel!r}.")
+        if target.exists():
+            raise Conflict(f"{to} already exists.", code="document_exists")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(source, target)
+        self._tidy(source.parent)
+
+    def _tidy(self, parent: Path) -> None:
+        """Remove folders that are now empty."""
         while parent != self.root.resolve() and not any(parent.iterdir()):
             parent.rmdir()
             parent = parent.parent

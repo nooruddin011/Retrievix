@@ -6,6 +6,8 @@ import { prefs } from "../state.js";
 import { queryTerms } from "../terms.js";
 import { writerLabel } from "../writer.js";
 import { createComposer } from "../ui/composer.js";
+import { openDocPicker, scopeLabel } from "../ui/docpicker.js";
+import { closePopover } from "../ui/popover.js";
 import { confirmDialog } from "../ui/dialogs.js";
 import { announce, errorBlock, notice, problem, skeleton, toast } from "../ui/feedback.js";
 import { motion, reveal } from "../ui/motion.js";
@@ -98,7 +100,7 @@ export function ChatView(ctx) {
     const worklog = createWorklog(), sources = createSources(queryTerms(q)), body = h("div", { class: "answer-body" }, skeleton(3));
     const drawer = h("details", { class: "src-drawer", hidden: true }, h("summary", {}, h("span", {}, ""), icon("chevron", 15)), sources.el);
     const node = h("article", { class: "turn" }, h("div", { class: "asked-row" }, h("button", { type: "button", class: "icon-btn sm edit-q", "aria-label": "Edit and ask again", title: "Edit and ask again", onclick: () => composer.setText(q) }, icon("edit", 14)),
-      h("div", { class: "asked" }, h("p", {}, q), docs.length ? h("p", { class: "asked-in" }, `In ${docs.length > 2 ? plural(docs.length, "document") : docs.join(", ")}`) : null)), prefs.steps ? worklog.el : null, body, drawer);
+      h("div", { class: "asked" }, h("p", {}, q), docs.length ? h("p", { class: "asked-in" }, `In ${scopeLabel(docs)}`) : null)), prefs.steps ? worklog.el : null, body, drawer);
     const cite = (n) => { const b = sources.cite(n); b?.addEventListener("click", () => { drawer.open = true; }, { capture: true }); return b; };
     function finish(f) {
       worklog.synthesize(f); sources.set(f.citations);
@@ -107,9 +109,21 @@ export function ChatView(ctx) {
       let rating = f.rating || 0;
       const thumbs = [[1, "thumbUp", "Helpful"], [-1, "thumbDown", "Not helpful"]].map(([v, ic, label]) => h("button", { type: "button", class: "icon-btn sm thumb", "aria-label": label, title: label, "aria-pressed": String(rating === v), onclick: async () => {
         const next = rating === v ? 0 : v;
-        try { await api.rate(f.turn_id, next); rating = next; thumbs.forEach((b, i) => b.setAttribute("aria-pressed", String(rating === (i ? -1 : 1)))); if (next) toast(next > 0 ? "Thanks. Marked as helpful." : "Noted. It’s listed under Insights.", { kind: "ok", timeout: 2200 }); }
+        try { await api.rate(f.turn_id, next); rating = next; thumbs.forEach((b, i) => b.setAttribute("aria-pressed", String(rating === (i ? -1 : 1)))); keep(next); }
         catch (e) { toast(e.friendly || "Couldn’t save your rating.", { kind: "error" }); }
       } }, icon(ic, 15)));
+      const kept = h("div", { class: "keep", hidden: true });
+      /** A rating is also a chance to record which documents hold the answer. Good and bad answers both count: only good ones would flatter search. */
+      function keep(v) {
+        const cited = [...new Set(f.citations.filter((c) => !c.low_confidence && c.id && !["code", "github"].includes(c.origin)).map((c) => c.source))];
+        kept.hidden = !v; if (!v) return;
+        const save = async (docs) => {
+          if (!docs.length) return toast("Tick at least one document.", { kind: "error" });
+          try { await api.saveTest(q, docs); closePopover(); mount(kept, h("span", {}, "Saved to your test questions."), h("a", { href: "#/evaluate" }, "Open Evaluate")); } catch (e) { toast(e.friendly || "Couldn’t save the question.", { kind: "error" }); }
+        };
+        const choose = h("button", { type: "button", class: "btn sm", "aria-haspopup": "dialog", onclick: () => openDocPicker(choose, { value: v > 0 ? cited : [], note: "Where is the answer?", action: { label: "Save", run: save } }) }, v > 0 ? "Choose documents" : "Choose the right document");
+        mount(kept, h("span", {}, v > 0 ? "Keep this as a test question?" : "Thanks. Is the answer in your library?"), v > 0 && cited.length ? h("button", { type: "button", class: "btn sm", onclick: () => save(cited) }, "Keep") : null, choose, h("button", { type: "button", class: "link-btn", onclick: () => { kept.hidden = true; } }, "No"));
+      }
       const topics = nextTopics(f.citations, q);
       mount(body,
         states.every((s) => s === "none") ? notice("warn", "Nothing relevant found", "Try different words, or add the missing information to your library.")
@@ -118,7 +132,7 @@ export function ChatView(ctx) {
         h("div", { class: "answer-foot" }, h("span", { class: `chip ${writer.hosted ? "" : "muted"}`, title: writer.title }, writer.text),
           h("span", { class: "foot-meta" }, f.cached ? "Saved answer" : fmtMs(f.took_ms)), h("span", { class: "grow" }), f.turn_id ? thumbs : null,
           h("button", { type: "button", class: "icon-btn sm", "aria-label": "Copy answer", title: "Copy", onclick: async () => toast((await copyText(f.answer)) ? "Answer copied" : "Couldn’t copy", { kind: "ok", timeout: 1800 }) }, icon("copy", 15)),
-          f.cached ? h("button", { type: "button", class: "icon-btn sm", "aria-label": "Write a new answer", title: "Write a new answer", onclick: () => !abort && ask(q, true) }, icon("refresh", 15)) : null));
+          f.cached ? h("button", { type: "button", class: "icon-btn sm", "aria-label": "Write a new answer", title: "Write a new answer", onclick: () => !abort && ask(q, true) }, icon("refresh", 15)) : null), kept);
       node.querySelector(".next")?.remove();
       if (topics.length && prefs.nextUp) node.append(h("div", { class: "next" }, h("span", {}, "Ask next"), topics.map((t) => h("button", { type: "button", class: "next-chip", onclick: () => { if (!abort) ask(t); } }, t))));
     }

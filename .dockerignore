@@ -11,3 +11,11 @@ tests/
 node_modules
 qdrant_data/
 data/history.db*
+
+# Your own documents never end up inside an image: only the bundled samples are copied in
+data/docs/*
+!data/docs/api_reference.md
+!data/docs/auth.md
+!data/docs/billing.md
+!data/docs/cli.md
+!data/docs/errors.md

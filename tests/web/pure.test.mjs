@@ -9,6 +9,8 @@ import { queryTerms, splitByTerms } from "../../src/ahsr/web/js/terms.js";
 import { niceMax, perDay } from "../../src/ahsr/web/js/ui/charts.js";
 import { project } from "../../src/ahsr/web/js/ui/mapcanvas.js";
 
+import { scopeLabel } from "../../src/ahsr/web/js/ui/docpicker.js";
+import { pageOf } from "../../src/ahsr/web/js/ui/sourceview.js";
 import { score } from "../../src/ahsr/web/js/ui/palette.js";
 import { nextTopics, toMarkdown, withoutEcho } from "../../src/ahsr/web/js/views/chat.js";
 import { todo } from "../../src/ahsr/web/js/views/home.js";
@@ -192,4 +194,18 @@ test("a downloaded chat keeps every question, answer and source", () => {
   const md = toMarkdown({ title: "Billing", turns: [turn("one?", [{ n: 1, source: "billing.md", section: "Plans" }]), turn("two?")] });
   assert.match(md, /^# Billing\n\n## one\?\n\nAnswer to one\? \[1\]\n\nSources:\n\n1\. billing\.md \(Plans\)\n\n## two\?/);
   assert.equal(md.match(/Sources:/g).length, 1);
+});
+
+test("a selection of documents and collections has a short name", () => {
+  assert.equal(scopeLabel([]), "");
+  assert.equal(scopeLabel(["a/billing.md"]), "billing.md");
+  assert.equal(scopeLabel(["Physics/"]), "Physics");
+  assert.equal(scopeLabel(["a.md", "b.md"]), "2 documents");
+  assert.equal(scopeLabel(["Physics/", "b.md"]), "2 choices");
+});
+
+test("the page number is read from a citation's label only when it is one", () => {
+  assert.equal(pageOf("Guide > Page 12"), 12);
+  assert.equal(pageOf("Guide > Page 12 notes"), null);
+  assert.equal(pageOf(undefined), null);
 });
