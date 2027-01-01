@@ -13,8 +13,8 @@
   --ink: #1C1916;    --ink-2: #443D34;    --ink-3: #5E5548;
   --rule: rgb(82 62 34 / .13);   --rule-strong: rgb(82 62 34 / .28);
 
-  /* accent: the logo's cobalt and amber by default, or the pair chosen in Settings (end of this file) */
-  --accent: #2F5FD0;  --accent-2: #D08A26;  --on-accent: #FFFFFF;
+  /* accent: the logo's two ocean tones by default, or the pair chosen in Settings (end of this file) */
+  --accent: #0E7490;  --accent-2: #3FA08C;  --on-accent: #FFFFFF;
   --accent-ink: color-mix(in srgb, var(--accent) 84%, #000);  --accent-viz: var(--accent);
   --accent-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, #fff), color-mix(in srgb, var(--accent) 94%, #000));
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -92,6 +92,7 @@
 }
 
 /* Accent pairs. Only the accent and its companion change; the two engine colours always mean the same thing. */
+/* "retrievix" is the cobalt pair, the default up to 0.6.0. The id stays so that a saved choice keeps working. */
 [data-accent="retrievix"] { --accent: #2F5FD0; --accent-2: #D08A26; }
 [data-accent="ocean"] { --accent: #0E7490; --accent-2: #3FA08C; }
 [data-accent="forest"] { --accent: #2C7449; --accent-2: #B8902C; }

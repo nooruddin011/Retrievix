@@ -16,7 +16,7 @@ export const prefs = {
   set theme(v) { write(local, "hs.theme", v); },
   get glass() { return read(local, "hs.glass", "frosted"); },
   set glass(v) { write(local, "hs.glass", v); },
-  get accent() { return read(local, "hs.accent", "retrievix"); },
+  get accent() { return read(local, "hs.accent", "ocean"); },
   set accent(v) { write(local, "hs.accent", v); },
   get motion() { return read(local, "hs.motion", "full"); },
   set motion(v) { write(local, "hs.motion", v); },

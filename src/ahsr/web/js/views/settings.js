@@ -10,7 +10,7 @@ import { reveal } from "../ui/motion.js";
 import { createSelect } from "../ui/popover.js";
 
 const TABS = [["look", "Appearance"], ["answers", "Answers"], ["data", "Your data"], ["about", "About"]];
-export const ACCENTS = [["retrievix", "Retrievix"], ["ocean", "Ocean"], ["forest", "Forest"], ["plum", "Plum"], ["clay", "Clay"], ["graphite", "Graphite"]];
+export const ACCENTS = [["ocean", "Ocean"], ["retrievix", "Cobalt"], ["forest", "Forest"], ["plum", "Plum"], ["clay", "Clay"], ["graphite", "Graphite"]];
 const THEMES = [["system", "Match system"], ["light", "Beige"], ["dark", "Matte black"]];
 
 export function SettingsView(ctx) {

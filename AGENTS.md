@@ -79,7 +79,7 @@ node --test tests/web/pure.test.mjs
 
 - [x] Interface files are served from `/assets/<build>/`. Use relative imports only, and never add `?v=` or a fixed `/assets` path,
   or a browser can mix versions again.
-- [x] Accent pairs in `css/tokens.css` change `--accent` and `--accent-2` only. Meaning and Exact keep their own colours.
+- [x] Accent pairs in `css/tokens.css` change `--accent` and `--accent-2` only. Ocean is the default (0.6.1), also in `favicon.svg`. Meaning and Exact keep their own colours.
 - [x] Movement lives in `js/ui/motion.js`. Work only while the pointer moves, respect `motion()`, and re-measure the frame
   rate after adding an effect: repainting large panels every frame halved it.
 - [x] `sources` and `length` change an answer, so they are part of the saved-answer key.

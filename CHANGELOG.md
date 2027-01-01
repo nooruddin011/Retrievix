@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1 (2027-01-02)
+
+**Changed**
+- Ocean is the default accent, and the logo and browser icon use its colours. The earlier blue and amber pair is still in
+  Settings, now named Cobalt.
+
+**Fixed**
+- On medium-sized windows, the picture on Home touched the text beside it.
+
 ## 0.6.0 (2027-01-02)
 
 **Added**

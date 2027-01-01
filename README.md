@@ -9,7 +9,7 @@
 [![CI](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml/badge.svg)](https://github.com/nooruddin011/Retrievix/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
-[![Version 0.6.0](https://img.shields.io/badge/version-0.6.0-5b6ee1)](CHANGELOG.md)
+[![Version 0.6.1](https://img.shields.io/badge/version-0.6.1-0E7490)](CHANGELOG.md)
 
 [Features](#features) ·
 [Installation](#installation) ·
@@ -19,7 +19,10 @@
 [API](#api) ·
 [Development](#development)
 
-<img src="docs/img/chat.png" width="860" alt="A Retrievix chat answering a two-part question with numbered citations">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/home-dark.png">
+  <img src="docs/img/home.png" width="860" alt="Retrievix Home: a picture of the indexed passages, key figures, next steps and recent chats">
+</picture>
 
 </div>
 
@@ -189,15 +192,15 @@ the build command again after changing the code. The app is reachable only from 
 4. **Explore.** **Knowledge map** shows how your documents relate. **Insights** lists what is missing from them.
 5. **Measure.** Run **Evaluate** to score each method on labelled queries.
 
-| Home | Home, matte black |
+| Chat, beige | Chat, matte black |
 |:---:|:---:|
-| ![Home with a picture of the passages, key figures and next steps](docs/img/home.png) | ![The same page in the matte black theme](docs/img/home-dark.png) |
+| ![A two-part question answered with numbered citations](docs/img/chat.png) | ![The same answer in the matte black theme](docs/img/chat-dark.png) |
 | **Knowledge map** | **Insights** |
 | ![Map of passages with a question placed among them](docs/img/map.png) | ![Usage figures, a daily chart and most used documents](docs/img/insights.png) |
-| **Side-by-side search** | **Chat, matte black** |
-| ![Meaning, exact and fused results next to each other](docs/img/compare.png) | ![A cited answer in the matte black theme](docs/img/chat-dark.png) |
-| **Document library** | **Evaluation** |
-| ![Library page showing a document split into passages](docs/img/library.png) | ![Evaluation table comparing retrieval methods](docs/img/evaluate.png) |
+| **Side-by-side search** | **Document library** |
+| ![Meaning, exact and fused results next to each other](docs/img/compare.png) | ![Library page showing a document split into passages](docs/img/library.png) |
+| **Evaluation** | **Settings** |
+| ![Evaluation table comparing retrieval methods](docs/img/evaluate.png) | ![Theme, accent colour, glass and movement settings](docs/img/settings.png) |
 
 **Shortcuts:** <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>K</kbd> opens the command palette, <kbd>/</kbd> focuses the question box,
 <kbd>Enter</kbd> sends and <kbd>Shift</kbd>+<kbd>Enter</kbd> adds a line. Change colours, movement, text size and answer length in
@@ -399,7 +402,7 @@ data/             sample documents and evaluation queries
 
 ## Project status
 
-Version 0.6.0. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
+Version 0.6.1. CI runs the tests on Linux with Python 3.10 and 3.12, and the app has been run on Windows 11 with the
 real models, both directly and in Docker Desktop.
 
 Not yet verified: live Groq and Gemini answers, and search quality on a large real-world collection.
